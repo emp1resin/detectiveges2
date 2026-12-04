@@ -1,0 +1,1 @@
+{"name":"detquest-mobile","private":true,"type":"module","version":"0.1.0","engines":{"node":">=22.13"},"scripts":{"start":"node server.mjs","build":"node build.mjs","build:pages":"node build-pages.mjs","test":"node verify.mjs"}}
