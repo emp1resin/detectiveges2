@@ -1,0 +1,26 @@
+name: Retrieve public OmniVoice Vulkan release
+on:
+  push:
+    branches: [rehearsal-vulkan-dependency]
+    paths: ['.github/workflows/rehearsal-vulkan.yml']
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify the upstream archive and split it for transfer
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 2 -o "$RUNNER_TEMP/omnivoice-vulkan.zip" 'https://github.com/niksedk/omnivoice.cpp/releases/download/omnivoice-2026-08-04/omnivoice-win64-vulkan.zip'
+          echo 'a0172efa536e230c647ebfe7e0491a9f37be26622f792bcd1ff247310af9558b  '"$RUNNER_TEMP/omnivoice-vulkan.zip" | sha256sum --check
+          mkdir -p public-runtime
+          split --bytes=49152 --numeric-suffixes=0 --suffix-length=4 "$RUNNER_TEMP/omnivoice-vulkan.zip" public-runtime/part-
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- public-runtime
+          git commit -m 'Cache verified upstream OmniVoice Vulkan distribution'
+          git push origin HEAD:refs/heads/rehearsal-vulkan-dependency

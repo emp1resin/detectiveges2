@@ -1,6 +1,0 @@
-node_modules/
-.local/
-dist/
-*.tar.gz
-*.log
-

@@ -1,6 +1,0 @@
-CREATE TABLE IF NOT EXISTS photos (
-  code TEXT NOT NULL,
-  id TEXT NOT NULL,
-  bytes BLOB NOT NULL,
-  PRIMARY KEY (code,id)
-);
