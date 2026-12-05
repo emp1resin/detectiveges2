@@ -1,0 +1,59 @@
+name: Render open-case voices
+on:
+  workflow_dispatch:
+    inputs:
+      cast:
+        description: Voices to render
+        type: choice
+        required: true
+        default: lev
+        options: [lev, all]
+  push:
+    branches: [audio-open-lev, audio-open-all]
+permissions:
+  contents: read
+concurrency:
+  group: open-case-voices-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  voice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        actor: ${{ fromJSON((inputs.cast == 'all' || github.ref_name == 'audio-open-all') && '["narrator","egor","inga","lev"]' || '["lev"]') }}
+    env:
+      OMP_NUM_THREADS: "4"
+      MKL_NUM_THREADS: "4"
+      OPENBLAS_NUM_THREADS: "4"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      TOKENIZERS_PARALLELISM: "false"
+      DO_NOT_TRACK: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Check script and source recording
+        run: python .github/voicebuild/render.py --actor "${{ matrix.actor }}" --check
+      - name: Install audio tools
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get install -y --no-install-recommends ffmpeg libsndfile1
+          python -m pip install --no-cache-dir torch==2.8.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --no-cache-dir -r .github/voicebuild/requirements.txt
+      - name: Render and check playable files
+        run: |
+          python .github/voicebuild/render.py --actor "${{ matrix.actor }}" --out voice-output
+          python -m pip freeze > voice-output/packages.txt
+      - name: Retain recordings and observed transcripts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: open-case-${{ matrix.actor }}
+          path: voice-output
+          if-no-files-found: warn
+          retention-days: 7
