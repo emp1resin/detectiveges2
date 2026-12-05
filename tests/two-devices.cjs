@@ -106,11 +106,42 @@ async function photoHash(page) {
   return createHash('sha256').update(Buffer.from(png, 'base64')).digest('hex');
 }
 
-async function main() {
+async function approve(pages, fields, refs) {
+  const proposal = form(pages[0], 'propose');
+  for (const [name, value] of Object.entries(fields)) {
+    await proposal.locator('[name="' + name + '"]').fill(value);
+  }
+  for (const ref of refs) await proposal.locator('[name="refs"][value="' + ref + '"]').check();
+  await submit(proposal);
+  for (const page of pages) await action(page, 'yes').click();
+}
+
+async function finishRound(pages, observations) {
+  for (const [i, page] of pages.entries()) {
+    await note(page, observations[i]);
+    await action(page, 'ready').click();
+  }
+  await Promise.all(pages.map(page => form(page, 'propose').waitFor()));
+}
+
+async function listen(page, doc, expectedSeconds, transcript) {
+  await tab(page, 'board');
+  await action(page, 'doc', doc).first().click();
+  const audio = page.locator('#app audio');
+  await page.waitForFunction(() => document.querySelector('#app audio')?.readyState >= 1);
+  const duration = await audio.evaluate(element => element.duration);
+  assert.ok(Math.abs(duration - expectedSeconds) < 0.15, doc + ' duration: ' + duration);
+  assert.ok((await page.locator('#app').textContent()).includes(transcript));
+  await audio.evaluate(async element => { element.muted = true; await element.play(); });
+  await page.waitForFunction(() => document.querySelector('#app audio')?.currentTime > 0.1);
+  await tab(page, 'main');
+}
+
+async function main(solve) {
   const target = process.argv[2] || process.env.QUEST_URL;
   assert.ok(target, 'Supply the deployment URL as the first argument or QUEST_URL');
   const url = new URL(target);
-  const code = url.searchParams.get('duo') ??
+  const code = (solve ? url.searchParams.get('duo') : null) ??
     Array.from({length: 6}, () => alphabet[randomInt(alphabet.length)]).join('');
   assert.match(code, /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/);
   url.searchParams.set('duo', code);
@@ -200,8 +231,47 @@ async function main() {
     await action(host, 'ready').click();
     await action(guest, 'ready').click();
     await Promise.all(pages.map(page => form(page, 'propose').waitFor()));
-    assert.deepEqual(errors, [], 'В браузерах возникли необработанные исключения');
     console.log('Оба участника видят первый совет.');
+
+    step = 'первый запрос и второй раунд';
+    await approve(pages, {text: solve ? 'Кто звучит на этой фонограмме?' : 'За что Егор получил деньги?'}, ['collage']);
+    await Promise.all(pages.map(p => p.getByRole('heading', {name:'Проверка источников', exact:true}).waitFor()));
+    await action(guest, 'ask').click();
+    const request = form(guest, 'ask');
+    await request.locator('[name="text"]').fill('За что Егор получил деньги по расписке?');
+    await submit(request);
+    await guest.getByText('Ответ архива сохранён во входящих.', {exact:true}).waitFor();
+    await listen(guest, 'veraTape', 5.0, 'Список тогда утвердила я');
+    await finishRound(pages, ['Проверим, кто был виден у стола.', 'Есть разница между голосом и присутствием в кадре.']);
+
+    step = 'второй запрос и третий раунд';
+    await approve(pages, {text: solve ? 'Пришлите непрерывный общий план.' : 'Кто был за столом на полосах портретной камеры?'}, ['collage']);
+    await Promise.all(pages.map(p => p.getByRole('heading', {name:'Реконструкция', exact:true}).waitFor()));
+    await listen(host, 'levTape', 5.9, 'Я смонтировал титры');
+    await finishRound(pages, ['Сравним две полосы с полным листом съёмки.', 'Отметка времени встречается в обоих дублях.']);
+
+    step = 'общий вердикт';
+    const fields = solve ? {
+      who:'Мы обвиняем Ингу Ракитину.',
+      lie:'Инга утверждала, что во втором дубле в момент падения сидела за столом чтецов.',
+      why:'Инга подписала перевод десятой семейной выплаты на лечение пяти выживших. Вера сама утвердила сокращённый список.',
+      proof:'Лист съёмки указывает, что карточка АЛЯ появилась во втором дубле. На общем плане двое гостей сидят за столом, третий толкает Веру. На портретном листе во втором дубле за столом Егор и Лев.'
+    } : {
+      who:'Мы обвиняем Егора.',
+      lie:'В пересылке его имя стояло под снимком.',
+      why:'Он был зол из-за пропуска имени матери.',
+      proof:'Мы доверились подписи под двумя кадрами.'
+    };
+    const refsForVerdict = solve ? ['sheet','wide','portraits','fund','statement'] : ['collage'];
+    await approve(pages, fields, refsForVerdict);
+    for (const page of pages) {
+      await page.getByRole('heading', {name:solve ? 'Дело раскрыто' : 'Ошибочное обвинение',exact:true}).waitFor();
+      await page.getByRole('heading', {name:solve ? '10 из 10' : '0 из 10',exact:true}).waitFor();
+      await page.getByText('Что подала команда', {exact:true}).click();
+      assert.ok((await page.locator('#app').innerText()).includes(fields.proof));
+    }
+    console.log(solve ? 'Доказанное раскрытие, 10/10 на обоих устройствах.' : 'Ошибочное обвинение, 0/10 на обоих устройствах.');
+    assert.deepEqual(errors, [], 'В браузерах возникли необработанные исключения');
   } catch (error) {
     const state = await Promise.all(pages.map(p => p.locator('h1, [role=alert], #toast')
       .allTextContents().catch(() => [])));
@@ -209,4 +279,4 @@ async function main() {
     throw error;
   } finally { await browser.close(); }
 }
-main().catch(error => { console.error(error.message); process.exitCode = 1; });
+main(true).then(() => main(false)).catch(error => { console.error(error.message); process.exitCode = 1; });
