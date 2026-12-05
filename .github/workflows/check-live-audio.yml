@@ -1,0 +1,25 @@
+name: Check live audio in mobile browsers
+on:
+  push:
+    branches: [rehearsal/open-case-audio-check]
+permissions:
+  contents: read
+jobs:
+  listen:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        actor: [chromium-host, webkit-host]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: |
+          npm install --no-save --ignore-scripts playwright@1.55.0
+          npx --no-install playwright install --with-deps chromium webkit
+      - run: node tests/published-voices.cjs
+        env:
+          QUEST_URL: https://emp1resin.github.io/detectiveges2/play/
+          QA_CASE: ${{ matrix.actor }}
+          EXPECTED_VOICES: '5'
