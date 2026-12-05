@@ -1,7 +1,7 @@
 // Node 22+, Playwright, both Playwright browsers installed. Only opens fresh test rooms.
 // node two-devices.cjs https://YOUR-DEPLOYMENT/    QA_CASE=chromium-host|webkit-host|all
 const assert = require('node:assert/strict');
-const {randomInt} = require('node:crypto');
+const {createHash, randomInt} = require('node:crypto');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
@@ -285,12 +285,19 @@ async function approve(actors, fields, refs) {
 async function listen(a, doc, file, seconds, phrase) {
   const p = a.page;
   await tab(p, 'board');
-  const response = await exchange(p, 'GET', '/assets/' + file,
-    () => action(p, 'doc', doc).first().click());
-  assert.ok([200, 206].includes(response.status()));
+  await action(p, 'doc', doc).first().click();
   const audio = p.locator('#app audio');
-  await p.waitForFunction(() => document.querySelector('#app audio')?.readyState >= 1);
-  assert.ok(Math.abs((await audio.evaluate(el => el.duration)) - seconds) < 0.15);
+  const media = await audio.evaluate(async el => {
+    const response = await fetch(el.src, {cache: 'no-store'});
+    const bytes = await response.arrayBuffer();
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+    return {status: response.status, url: response.url,
+      hash: Array.from(hash, n => n.toString(16).padStart(2, '0')).join('')};
+  });
+  assert.equal(media.status, 200);
+  assert.ok(new URL(media.url).pathname.endsWith('/assets/' + file));
+  const master = await fs.readFile(path.join(__dirname, '..', 'public', 'assets', file));
+  assert.equal(media.hash, createHash('sha256').update(master).digest('hex'));
   assert.ok((await p.locator('#app').textContent()).includes(phrase));
   const needsTap = await audio.evaluate(async el => {
     el.muted = true;
@@ -309,6 +316,7 @@ async function listen(a, doc, file, seconds, phrase) {
     if (sound?.dataset.playError) throw Error(sound.dataset.playError);
     return sound && !sound.paused && sound.currentTime > 0.12;
   });
+  assert.ok(Math.abs((await audio.evaluate(el => el.duration)) - seconds) < 0.15);
   await tab(p, 'main');
 }
 const verdicts = [{
