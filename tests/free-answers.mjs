@@ -39,6 +39,9 @@ const questions = [
   [1, "Архив, разверните семейный документ, который он подписал.", ["receiptFold"], "family"],
   [1, "Выдайте снимки камеры снаружи.", [], "neutral"],
   [2, "Пришлите всё.", [], "clarify"],
+  [1, "Расписку уже прочитали. Этот голос записали на месте или взяли со старой дорожки?", ["levVoice"], "sound"],
+  [1, "Расписку уже видели, но нужен весь лист, можете прислать?", ["receiptFold"], "family"],
+  [2, "Дайте обе её полосы с подписями. Кого сняла портретка?", ["sheetFront"], "portraits"],
 ];
 for (const [round, text, refs, branch] of questions) {
   const result = route(round, text, refs);
@@ -93,6 +96,12 @@ const verdicts = [
   ["Ракетина.", "review"],
   ["В письме признались, что Веру толкнула Инга.", "review"],
   ["Инга не виновна, это Лев.", "wrong"],
+  ["В копии было написано «это Егор». Обвинение откладываем.", "open"],
+  ["Не откладываем обвинение. Мы обвиняем Льва.", "wrong"],
+  ["Запишем Ину Ракитину.", "guess"],
+  ["Запишем Ину?", "review"],
+  ["Впишем Льва или Егора.", "review"],
+  ["Мы обвиняем помощницу режиссёра.", "wrong"],
 ];
 for (const [who, expected] of verdicts) {
   const result = grade({who, refs:["collage"]});
@@ -151,6 +160,15 @@ assert.equal(row(fixture({proof:"На карточке «Аля» во втор�
 assert.equal(row(fixture({proof:"Карточка «Аля» во втором дубле. В первом за столом Егор и Лев."}), "У6"), 0);
 assert.equal(row(fixture({proof:"Карточка «Аля» во втором дубле. На полосе Егор и Лев не сидели за столом."}), "У6"), 0);
 assert.equal(fixture({proof:example.proof + " Егору это удалось: именно Егор толкнул Веру."}).outcome, "review");
+assert.equal(fixture({lie:"Она пишет, что при повторной съёмке читала имена сидя за столом. Мы не верим ей."}).points, 10);
+assert.equal(row(fixture({lie:"Она заявила, что за столом сидела во втором дубле. Мы ей верим."}), "Проверяемая ложь"), 0);
+const attributed = "Редактор предложил версию «Карточка «АЛЯ» относится ко второму дублю. На общей камере двое остались за столом, третий гость толкнул Веру. На второй портретной полосе сидят Егор и Лев».";
+const retracted = attributed + " Мы её отвергли.";
+const rumorOnly = fixture({lie:"", why:"", proof:retracted + " Собственных доказательств у нас нет."});
+assert.equal(rumorOnly.points, 2);
+assert.equal(fixture({lie:"", why:"", proof:attributed}).points, 2);
+assert.equal(fixture({proof:retracted + " Наша версия: в первом дубле Веру толкнул Лев."}).outcome, "review");
+assert.equal(fixture({proof:"Редактор предложил версию «Виноват Лев Громов». Мы её отбросили. " + example.proof}).points, 10);
 for (const who of ["Инга", "Егор", "Лев"]) {
   const text = "Между этими событиями возникла не объяснённая нами последовательность.";
   const unresolved = fixture({who, proof:text});
