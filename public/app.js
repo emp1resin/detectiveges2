@@ -55,7 +55,8 @@ async function sync(force=false){
     const v=await req(roomsUrl()+(room&&!force?'?since='+room.rev:''));const wasOffline=offline;offline=false;lastPoll=Date.now();
     if(v){const old=room;setRoom(v.room);const changedStage=old&&(old.phase!==room.phase||old.round!==room.round);needPaint=true;if(changedStage)force=true;}
     if(wasOffline)needPaint=true;
-    const writing=/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)||[...document.querySelectorAll('audio')].some(a=>!a.paused);
+    const editing=document.activeElement?.matches('input:not([readonly]):not(:disabled), textarea:not([readonly]):not(:disabled), select:not(:disabled)');
+    const writing=editing||[...document.querySelectorAll('audio')].some(a=>!a.paused);
     if((needPaint||force)&&(!writing||force)){draw();needPaint=false;}
   }catch(e){if(e.status===403||e.status===404){token='';room=null;homeScreen='join';homeError=e.message;draw();}else if(!offline){offline=true;if(!room)homeError=e.message;draw();}}finally{syncBusy=false;}
 }

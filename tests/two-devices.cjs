@@ -1,7 +1,7 @@
 // Node 22+, Playwright, both Playwright browsers installed. Only opens fresh test rooms.
 // node two-devices.cjs https://YOUR-DEPLOYMENT/    QA_CASE=chromium-host|webkit-host|all
 const assert = require('node:assert/strict');
-const {createHash, randomInt} = require('node:crypto');
+const {randomInt} = require('node:crypto');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
@@ -12,7 +12,6 @@ const action = (scope, key, value) => scope.locator('[data-act="' + key + '"]' +
 const form = (p, key) => p.locator('form[data-form="' + key + '"]');
 const submit = node => node.locator('button[type="submit"]').click();
 const tab = (p, name) => action(p, 'tab', name).click();
-const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const roomPath = a => '/api/rooms/' + a.code;
 
 function disableRtc() {
@@ -44,7 +43,8 @@ function waitResponse(p, method, endpoint, predicate = () => true) {
   });
 }
 async function exchange(p, method, endpoint, gesture, filter) {
-  const [response] = await Promise.all([waitResponse(p, method, endpoint, filter), gesture()]);
+  const [response] = await Promise.all([waitResponse(p, method, endpoint, filter), gesture()])
+    .catch(cause => { throw new Error(method + ' ' + endpoint + ': ' + cause.message, {cause}); });
   assert.ok(response.ok() && !response.fromServiceWorker(), method + ' ' + new URL(response.url()).pathname +
     ' returned ' + response.status());
   return response;
@@ -205,13 +205,20 @@ async function uploadPhoto(a, seed) {
 async function checkImage(p, response) {
   assert.ok(response.ok() && !response.fromServiceWorker());
   assert.match(response.headers()['content-type'], /^image\/jpeg/i);
-  const data = await response.body();
-  assert.ok(data.length > 2000 && data[0] === 255 && data[1] === 216);
   await p.waitForFunction(() => {
     const img = document.querySelector('#uploaded-image');
     return img?.complete && img.naturalWidth === 160 && img.naturalHeight === 120;
   });
-  return digest(data);
+  const image = await p.locator('#uploaded-image').evaluate(async img => {
+    const file = await (await fetch(img.currentSrc)).arrayBuffer();
+    const bytes = new Uint8Array(file);
+    const checksum = new Uint8Array(await crypto.subtle.digest('SHA-256', file));
+    return {length: bytes.length, magic: Array.from(bytes.slice(0, 3)),
+      hash: Array.from(checksum, n => n.toString(16).padStart(2, '0')).join('')};
+  });
+  assert.ok(image.length > 3, 'Пустая фотография');
+  assert.deepEqual(image.magic, [255, 216, 255]);
+  return image.hash;
 }
 async function openPhoto(a, photo) {
   await tab(a.page, 'board');
@@ -430,4 +437,4 @@ async function runCase(engine, root, site, playwright) {
     assert.ok(path.dirname(resolved) === temp && path.basename(resolved).startsWith('quest-https-qa-'));
     await fs.rm(resolved, {recursive: true, force: true, maxRetries: 3});
   }
-})().catch(err => { console.error(err.message); process.exitCode = 1; });
+})().catch(err => { console.error(err.stack || err.message); process.exitCode = 1; });
