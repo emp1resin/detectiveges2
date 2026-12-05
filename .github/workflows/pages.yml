@@ -21,7 +21,7 @@ jobs:
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: dist/pages
+          path: dist/http-pages
   publish:
     needs: build
     runs-on: ubuntu-latest
@@ -40,17 +40,22 @@ jobs:
   verify:
     needs: publish
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        entry: [chromium-host, webkit-host]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Install browser test driver
-        run: npm install --no-save --ignore-scripts playwright-core@1.55.0
-      - name: Test two independent players on the public site
+      - name: Install both browser engines
+        run: |
+          npm install --no-save --ignore-scripts playwright@1.55.0
+          npx --no-install playwright install --with-deps chromium webkit
+      - name: Test copied invitations with direct connections disabled
         env:
-          QA_PLAYWRIGHT: playwright-core
-          QA_CHROMIUM: /usr/bin/google-chrome
-          QUEST_URL: ${{ needs.publish.outputs.url }}
+          QA_CASE: ${{ matrix.entry }}
+          QUEST_URL: ${{ needs.publish.outputs.url }}play/
         run: node tests/two-devices.cjs

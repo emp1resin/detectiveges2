@@ -28,7 +28,7 @@ export async function handle(request,store,serveStatic){
     if(path==='/api/health')return json({ok:true,game:'perekat'});
     if(path==='/api/connect'&&method==='GET')return json({origin:store.inviteOrigin?.(url)??url.origin});
     const origin=request.headers.get('origin');
-    if(method==='POST'&&origin)check(origin===url.origin,'Эта комната открыта на другом адресе.',403);
+    if(method==='POST'&&origin)check(origin===url.origin||store.allowsOrigin?.(origin),'Эта комната открыта на другом адресе.',403);
     const rehearsal=path.match(/^\/api\/rehearsals\/([ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6})$/);
     if(rehearsal&&method==='POST'){
       const code=rehearsal[1],b=await payload(request);claim(b.claim);

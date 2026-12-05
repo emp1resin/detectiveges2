@@ -1,282 +1,433 @@
-// Start with Node 22+, Playwright and its Chromium installed:
-// node two-devices.cjs https://YOUR-DEPLOYMENT/
-// The URL may include a fresh ?duo= code. Both independent browser contexts use it.
+// Node 22+, Playwright, both Playwright browsers installed. Only opens fresh test rooms.
+// node two-devices.cjs https://YOUR-DEPLOYMENT/    QA_CASE=chromium-host|webkit-host|all
 const assert = require('node:assert/strict');
 const {createHash, randomInt} = require('node:crypto');
-const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const action = (page, act, value) => page.locator(
-  '[data-act="' + act + '"]' + (value === undefined ? '' : '[data-val="' + value + '"]'));
-const form = (page, id) => page.locator('form[data-form="' + id + '"]');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const waitMs = Number(process.env.QA_TIMEOUT_MS || 25000);
+const codes = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const action = (scope, key, value) => scope.locator('[data-act="' + key + '"]' +
+  (value === undefined ? '' : '[data-val="' + value + '"]'));
+const form = (p, key) => p.locator('form[data-form="' + key + '"]');
 const submit = node => node.locator('button[type="submit"]').click();
-const tab = (page, id) => action(page, 'tab', id).click();
+const tab = (p, name) => action(p, 'tab', name).click();
+const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+const roomPath = a => '/api/rooms/' + a.code;
 
-// Listen on the native connections. Signalling, data channels and requests run normally.
-function observeRtc() {
-  const observed = new Set(), connections = new WeakSet();
-  let bytes = 0;
-  const watch = channel => {
-    if (observed.has(channel)) return;
-    observed.add(channel);
-    channel.addEventListener('message', ({data}) => {
-      bytes += typeof data === 'string' ? new TextEncoder().encode(data).length :
-        data.byteLength ?? data.size ?? 0;
-    });
-  };
-  if (!window.RTCPeerConnection) return;
-  const prototype = RTCPeerConnection.prototype;
-  for (const method of ['createDataChannel', 'setRemoteDescription']) {
-    const native = prototype[method];
-    prototype[method] = function (...args) {
-      if (!connections.has(this)) {
-        connections.add(this);
-        this.addEventListener('datachannel', event => watch(event.channel));
-      }
-      const result = native.apply(this, args);
-      if (method === 'createDataChannel') watch(result);
-      return result;
-    };
+function disableRtc() {
+  for (const key of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'mozRTCPeerConnection']) {
+    Object.defineProperty(globalThis, key, {configurable: false, value: undefined});
   }
-  window.__testRtc = () => ({open: [...observed].some(c => c.readyState === 'open'), bytes});
 }
 
-async function enter(page, url, name) {
-  await page.goto(url.href, {waitUntil: 'domcontentloaded'});
-  const entry = form(page, 'quick');
-  await entry.locator('[name="name"]').fill(name);
-  await submit(entry);
-  await page.getByRole('heading', {name: 'Собирается редакция', exact: true}).waitFor();
+async function openBrowser(actor, playwright) {
+  const ios = actor.engine === 'webkit';
+  const settings = ios ? playwright.devices['iPhone 13'] : {viewport: {width: 1280, height: 800}};
+  actor.context = await playwright[actor.engine].launchPersistentContext(actor.profile, {
+    ...settings, locale: 'ru-RU', serviceWorkers: 'block', timeout: waitMs,
+    executablePath: ios ? process.env.QA_WEBKIT : process.env.QA_CHROMIUM,
+  });
+  await actor.context.addInitScript(disableRtc);
+  actor.page = await actor.context.newPage();
+  actor.page.setDefaultTimeout(waitMs);
+  actor.page.on('pageerror', err => actor.errors.push(err.name + ': ' + err.message));
 }
 
-async function readRole(page, name) {
-  assert.equal(await page.locator('#top .tag').innerText(), name);
-  await tab(page, 'role');
-  const role = (await page.locator('#app h1').innerText()).trim();
-  assert.ok(role);
-  await tab(page, 'main');
-  return role;
+// Each wait is registered before the gesture. No request interception or fake API.
+function waitResponse(p, method, endpoint, predicate = () => true) {
+  return p.waitForResponse(response => {
+    const url = new URL(response.url());
+    const matches = typeof endpoint === 'string' ? url.pathname.endsWith(endpoint) : endpoint.test(url.pathname);
+    return url.protocol === 'https:' && matches && response.request().method() === method &&
+      predicate(response);
+  });
+}
+async function exchange(p, method, endpoint, gesture, filter) {
+  const [response] = await Promise.all([waitResponse(p, method, endpoint, filter), gesture()]);
+  assert.ok(response.ok() && !response.fromServiceWorker(), method + ' ' + new URL(response.url()).pathname +
+    ' returned ' + response.status());
+  return response;
+}
+async function command(a, gesture) {
+  const response = await exchange(a.page, 'POST', roomPath(a) + '/action', gesture);
+  const data = await response.json();
+  assert.equal(data.room?.me?.name, a.name);
+  return data.room;
+}
+async function refresh(a, link) {
+  const page = a.page;
+  const response = await exchange(page, 'GET', roomPath(a), () => link ?
+    page.goto(link, {waitUntil: 'domcontentloaded'}) : page.reload({waitUntil: 'domcontentloaded'}),
+    r => !new URL(r.url()).searchParams.has('since'));
+  const room = (await response.json()).room;
+  assert.equal(room.code, a.code);
+  assert.equal(room.me.name, a.name);
+  await action(page, 'tab', 'main').waitFor();
+  return room;
+}
+async function copiedInvitation(p) {
+  // Capture the value only after the actual clipboard write succeeds. Some mobile
+  // engines use the application's selected-link copy fallback instead.
+  await p.evaluate(() => {
+    const clipboard = navigator.clipboard;
+    if (!clipboard?.writeText) return;
+    const nativeWrite = clipboard.writeText.bind(clipboard);
+    Object.defineProperty(clipboard, 'writeText', {configurable: true, value: async text => {
+      await nativeWrite(text);
+      window.__copiedRoom = text;
+    }});
+  });
+  await action(p, 'copy').click();
+  await p.locator('#toast').filter({hasText: /Ссылка скопирована|Ссылка выделена/}).waitFor();
+  const [value, selected] = await p.evaluate(() => {
+    if (window.__copiedRoom) return [window.__copiedRoom, false];
+    const input = document.activeElement;
+    if (!input?.matches('input[data-link]')) return ['', false];
+    return [input.value.slice(input.selectionStart, input.selectionEnd), true];
+  });
+  assert.equal(value, await p.locator('input[data-link]').inputValue());
+  if (selected) await p.keyboard.press('ControlOrMeta+c');
+  const link = new URL(value);
+  assert.equal(link.protocol, 'https:');
+  assert.ok(link.searchParams.has('room') && !link.searchParams.has('duo'));
+  return link;
 }
 
-async function note(page, text) {
-  const f = form(page, 'note');
-  await f.locator('[name="text"]').fill(text);
-  await submit(f);
-  await action(page, 'ready').waitFor();
-  assert.ok((await page.locator('#app').textContent()).includes(text));
+async function sameInvitation(h, g, startUrl, playwright) {
+  const url = new URL(startUrl);
+  const code = Array.from({length: 6}, () => codes[randomInt(codes.length)]).join('');
+  url.searchParams.set('duo', code);
+  const endpoint = '/api/rehearsals/' + code;
+  for (const actor of [h, g]) {
+    await actor.page.goto(url.href, {waitUntil: 'domcontentloaded'});
+    const entry = form(actor.page, 'quick');
+    await entry.locator('[name="name"]').fill(actor.name);
+    const result = await exchange(actor.page, 'POST', endpoint, () => submit(entry));
+    const {room} = await result.json();
+    assert.equal(room.code, code);
+    if (actor === h) {
+      await actor.page.getByRole('heading', {name: 'Собирается редакция'}).waitFor();
+      await h.context.close();
+      h.context = null;
+    } else {
+      assert.deepEqual(room.players.map(p => p.name).sort(), [h.name, g.name].sort());
+    }
+  }
+  await openBrowser(h, playwright);
+  await h.page.goto(url.href, {waitUntil: 'domcontentloaded'});
+  await h.page.getByText('В комнате 2 из 2', {exact: true}).waitFor();
+  assert.ok(await action(h.page, 'start').isEnabled());
+  console.log('Два браузера открыли одну ссылку; второй вошёл при закрытом браузере первого.');
 }
 
-async function send(page, recipient, ref, message = '') {
-  const f = form(page, 'share');
-  await f.locator('[name="ref"]').selectOption(ref);
-  const option = f.locator('select[name="to"] option').filter({hasText: recipient});
-  assert.equal(await option.count(), 1);
-  await f.locator('[name="to"]').selectOption(await option.getAttribute('value'));
-  await f.locator('[name="text"]').fill(message);
-  await submit(f);
-  await page.getByText('Доставлено · ' + recipient, {exact: true}).waitFor();
+async function admission(h, g, startUrl, quick) {
+  const p = h.page, url = new URL(startUrl);
+  if (quick) url.searchParams.set('duo', Array.from({length: 6}, () => codes[randomInt(codes.length)]).join(''));
+  await p.goto(url.href, {waitUntil: 'domcontentloaded'});
+  const type = quick ? 'quick' : 'create';
+  if (!quick) await action(p, 'create').click();
+  const entry = form(p, type);
+  await entry.locator('[name="name"]').fill(h.name);
+  if (!quick) {
+    await entry.locator('[name="mode"]').selectOption('duo');
+    await entry.locator('[name="size"]').selectOption('7');
+  }
+  const address = quick ? '/api/rehearsals/' + url.searchParams.get('duo') : '/api/rooms';
+  const created = (await (await exchange(p, 'POST', address, () => submit(entry))).json()).room;
+  assert.equal(created.me.name, h.name);
+  assert.match(created.code, /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/);
+  h.code = g.code = created.code;
+  await p.getByRole('heading', {name: 'Собирается редакция', exact: true}).waitFor();
+  assert.ok(await action(p, 'start').isDisabled());
+  const invite = await copiedInvitation(p);
+  assert.equal(invite.searchParams.get('room'), h.code);
+  await g.page.goto(invite.href, {waitUntil: 'domcontentloaded'});
+  const join = form(g.page, 'join');
+  assert.equal(await join.locator('[name="code"]').inputValue(), h.code);
+  await join.locator('[name="name"]').fill(g.name);
+  const joined = (await (await exchange(g.page, 'POST', roomPath(g) + '/join', () => submit(join))).json()).room;
+  assert.deepEqual(joined.players.map(player => player.name).sort(), [h.name, g.name].sort());
+  for (const a of [h, g]) {
+    const blocked = await a.page.evaluate(() => !window.RTCPeerConnection && !window.webkitRTCPeerConnection);
+    assert.ok(blocked, 'WebRTC must be unavailable during this test');
+  }
+  await command(h, () => action(p, 'start').click());
+  // Do not race two updates in the same room while the stage is changing.
+  for (const a of [h, g]) {
+    await action(a.page, 'intro').waitFor();
+    const room = await command(a, () => action(a.page, 'intro').click());
+    a.id = room.me.id; a.role = room.me.role.name;
+    a.goal = room.me.role.goal; a.secret = room.me.role.secret; a.recovery = room.me.recovery;
+    a.ref = room.me.task.grant[0] || 'collage';
+  }
+  assert.notEqual(h.role, g.role);
+  assert.notEqual(h.id, g.id);
+  return invite.href;
 }
 
-// The fixture is made locally. Compare the decoded uploaded JPEG in both clients.
-async function fixture(page) {
-  const encoded = await page.evaluate(() => {
+async function recordNote(a, text) {
+  const note = form(a.page, 'note');
+  await note.locator('[name="text"]').fill(text);
+  const room = await command(a, () => submit(note));
+  assert.ok(room.me.notes.some(n => n.text === text));
+  await a.page.locator('.record').getByText(text, {exact: true}).first().waitFor();
+  await action(a.page, 'ready').waitFor();
+  return room;
+}
+async function uploadPhoto(a, seed) {
+  const p = a.page;
+  const source = await p.evaluate(seed => {
     const canvas = document.createElement('canvas');
     canvas.width = 160; canvas.height = 120;
     const ctx = canvas.getContext('2d'), pixels = ctx.createImageData(160, 120);
-    let value = 73;
     for (let i = 0; i < pixels.data.length; i++) {
-      value = (Math.imul(value, 1664525) + 1013904223) >>> 0;
-      pixels.data[i] = i % 4 === 3 ? 255 : value >>> 24;
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      pixels.data[i] = i % 4 === 3 ? 255 : seed >>> 24;
     }
     ctx.putImageData(pixels, 0, 0);
     return canvas.toDataURL('image/png').split(',')[1];
-  });
-  return Buffer.from(encoded, 'base64');
+  }, seed);
+  await tab(p, 'board');
+  await action(p, 'upload').click();
+  const upload = form(p, 'upload'), label = 'Сверка ' + a.name + ' ' + a.code;
+  await upload.locator('input[type="file"]').setInputFiles({
+    name: seed + '.png', mimeType: 'image/png', buffer: Buffer.from(source, 'base64')});
+  await upload.locator('[name="caption"]').fill(label);
+  const [bytesResponse, saved] = await Promise.all([
+    waitResponse(p, 'GET', /\/api\/rooms\/[A-Z2-9]{6}\/photo\/p[a-f0-9]{24}$/),
+    exchange(p, 'POST', roomPath(a) + '/photo', () => submit(upload))]);
+  const {photoId, room} = await saved.json();
+  assert.equal(room.docs[photoId].title, label);
+  assert.ok(new URL(bytesResponse.url()).pathname.endsWith('/' + photoId));
+  return {id: photoId, hash: await checkImage(p, bytesResponse)};
 }
-
-async function photoHash(page) {
-  await page.waitForFunction(() => {
+async function checkImage(p, response) {
+  assert.ok(response.ok() && !response.fromServiceWorker());
+  assert.match(response.headers()['content-type'], /^image\/jpeg/i);
+  const data = await response.body();
+  assert.ok(data.length > 2000 && data[0] === 255 && data[1] === 216);
+  await p.waitForFunction(() => {
     const img = document.querySelector('#uploaded-image');
     return img?.complete && img.naturalWidth === 160 && img.naturalHeight === 120;
   });
-  const png = await page.locator('#uploaded-image').evaluate(img => {
-    const canvas = document.createElement('canvas');
-    canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
-    canvas.getContext('2d').drawImage(img, 0, 0);
-    return canvas.toDataURL('image/png').split(',')[1];
-  });
-  return createHash('sha256').update(Buffer.from(png, 'base64')).digest('hex');
+  return digest(data);
 }
-
-async function approve(pages, fields, refs) {
-  const proposal = form(pages[0], 'propose');
-  for (const [name, value] of Object.entries(fields)) {
-    await proposal.locator('[name="' + name + '"]').fill(value);
+async function openPhoto(a, photo) {
+  await tab(a.page, 'board');
+  const response = await exchange(a.page, 'GET', roomPath(a) + '/photo/' + photo.id,
+    () => action(a.page, 'doc', photo.id).first().click());
+  assert.equal(await checkImage(a.page, response), photo.hash);
+}
+async function share(a, peer, photo) {
+  const p = a.page;
+  await tab(p, 'board');
+  if (photo) {
+    await action(p, 'doc', a.photo.id).first().click();
+    await action(p, 'share').click();
+  } else {
+    const ownNotes = p.locator('details').filter({has: p.locator('summary').filter({hasText: 'Мои записи'})});
+    await ownNotes.locator('summary').click();
+    await action(ownNotes.locator('.record').filter({hasText: a.shareText}), 'note-share').click();
   }
+  const send = form(p, 'share');
+  await send.locator('[name="to"]').selectOption(peer.id);
+  if (!photo) {
+    await send.locator('[name="ref"]').selectOption(a.ref);
+    assert.equal((await send.locator('.quote').innerText()).trim(), a.shareText);
+  }
+  const state = await command(a, () => submit(send));
+  assert.ok(!state.board.includes(a.photo.id));
+  await p.getByText('Доставлено · ' + peer.name, {exact: true}).waitFor();
+}
+function privacy(room, self, other, shared) {
+  assert.equal(room.me.id, self.id);
+  assert.equal(room.me.role.name, self.role);
+  const snapshot = JSON.stringify(room);
+  for (const hidden of [other.secret, other.goal, other.recovery, other.privateText]) {
+    assert.ok(hidden && !snapshot.includes(hidden), 'В ответе сервера оказались чужие личные данные');
+  }
+  assert.ok(room.me.notes.some(n => n.text === self.privateText));
+  const peer = room.players.find(player => player.id === other.id);
+  for (const key of ['token', 'restore', 'recovery', 'notes', 'have', 'inbox']) assert.ok(!(key in peer));
+  assert.ok(!('secret' in peer.role) && !('goal' in peer.role));
+  assert.equal(Boolean(room.docs[other.photo.id]), shared);
+  assert.equal(room.me.inbox.some(n => n.from === other.id && n.text === other.shareText &&
+    n.refs.includes(other.ref)), shared);
+  assert.equal(room.me.inbox.some(n => n.from === other.id && n.refs.includes(other.photo.id)), shared);
+  assert.ok(!room.board.includes(other.photo.id));
+}
+async function ready(a) {
+  return command(a, () => action(a.page, 'ready').click());
+}
+async function finishRound(actors, texts) {
+  for (const [i, a] of actors.entries()) {
+    await tab(a.page, 'main');
+    await recordNote(a, texts[i]);
+    await ready(a);
+  }
+  await Promise.all(actors.map(a => form(a.page, 'propose').waitFor()));
+}
+async function approve(actors, fields, refs) {
+  const first = actors[0], proposal = form(first.page, 'propose');
+  for (const [name, value] of Object.entries(fields)) await proposal.locator('[name="' + name + '"]').fill(value);
   for (const ref of refs) await proposal.locator('[name="refs"][value="' + ref + '"]').check();
-  await submit(proposal);
-  for (const page of pages) await action(page, 'yes').click();
+  await command(first, () => submit(proposal));
+  for (const a of actors) await command(a, () => action(a.page, 'yes').click());
 }
-
-async function finishRound(pages, observations) {
-  for (const [i, page] of pages.entries()) {
-    await note(page, observations[i]);
-    await action(page, 'ready').click();
-  }
-  await Promise.all(pages.map(page => form(page, 'propose').waitFor()));
+async function listen(a, doc, file, seconds, phrase) {
+  const p = a.page;
+  await tab(p, 'board');
+  const response = await exchange(p, 'GET', '/assets/' + file,
+    () => action(p, 'doc', doc).first().click());
+  assert.ok([200, 206].includes(response.status()));
+  const audio = p.locator('#app audio');
+  await p.waitForFunction(() => document.querySelector('#app audio')?.readyState >= 1);
+  assert.ok(Math.abs((await audio.evaluate(el => el.duration)) - seconds) < 0.15);
+  assert.ok((await p.locator('#app').textContent()).includes(phrase));
+  const needsTap = await audio.evaluate(async el => {
+    el.muted = true;
+    try { await el.play(); return false; } catch (error) {
+      if (error.name !== 'NotAllowedError') throw error;
+      el.addEventListener('click', event => {
+        event.preventDefault();
+        el.play().catch(cause => { el.dataset.playError = cause.name; });
+      }, {once: true, capture: true});
+      return true;
+    }
+  });
+  if (needsTap) await audio.click({position: {x: 4, y: 3}});
+  await p.waitForFunction(() => {
+    const sound = document.querySelector('#app audio');
+    if (sound?.dataset.playError) throw Error(sound.dataset.playError);
+    return sound && !sound.paused && sound.currentTime > 0.12;
+  });
+  await tab(p, 'main');
 }
+const verdicts = [{
+  who: 'Мы обвиняем Ингу Ракитину.',
+  lie: 'Инга утверждала, что во втором дубле в момент падения сидела за столом чтецов.',
+  why: 'Инга подписала перевод десятой семейной выплаты на лечение пяти выживших. Вера сама утвердила сокращённый список.',
+  proof: 'Лист съёмки указывает, что карточка АЛЯ появилась во втором дубле. На общем плане двое гостей сидят за столом, третий толкает Веру. На портретном листе во втором дубле за столом Егор и Лев.'
+}, {
+  who: 'Мы обвиняем Егора.', lie: 'В пересылке его имя стояло под снимком.',
+  why: 'Он был зол из-за пропуска имени матери.', proof: 'Мы доверились подписи под двумя кадрами.'
+}];
 
-async function listen(page, doc, expectedSeconds, transcript) {
-  await tab(page, 'board');
-  await action(page, 'doc', doc).first().click();
-  const audio = page.locator('#app audio');
-  await page.waitForFunction(() => document.querySelector('#app audio')?.readyState >= 1);
-  const duration = await audio.evaluate(element => element.duration);
-  assert.ok(Math.abs(duration - expectedSeconds) < 0.15, doc + ' duration: ' + duration);
-  assert.ok((await page.locator('#app').textContent()).includes(transcript));
-  await audio.evaluate(async element => { element.muted = true; await element.play(); });
-  await page.waitForFunction(() => document.querySelector('#app audio')?.currentTime > 0.1);
-  await tab(page, 'main');
-}
-
-async function main(solve) {
-  const target = process.argv[2] || process.env.QUEST_URL;
-  assert.ok(target, 'Supply the deployment URL as the first argument or QUEST_URL');
-  const url = new URL(target);
-  const code = (solve ? url.searchParams.get('duo') : null) ??
-    Array.from({length: 6}, () => alphabet[randomInt(alphabet.length)]).join('');
-  assert.match(code, /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/);
-  url.searchParams.set('duo', code);
-  const {chromium} = require(process.env.QA_PLAYWRIGHT || 'playwright');
-  const browser = await chromium.launch({executablePath: process.env.QA_CHROMIUM || undefined});
-  const timeout = Number(process.env.QA_TIMEOUT_MS || 45000);
-  const hostName = 'Руслан QA', guestName = 'Лена QA', errors = [], pages = [];
+async function runCase(engine, root, site, playwright) {
+  const solve = engine === 'chromium', guestEngine = solve ? 'webkit' : 'chromium';
+  const actors = [engine, guestEngine].map((e, i) => ({engine: e, errors: [],
+    name: i === 0 ? 'Руслан QA' : 'Лена QA', profile: path.join(root, engine + '-' + i)}));
+  const [h, g] = actors;
   let step = 'вход';
   try {
-    const desktop = await browser.newContext({locale: 'ru-RU', viewport: {width: 1280, height: 800}});
-    const mobile = await browser.newContext({locale: 'ru-RU', viewport: {width: 390, height: 844},
-      isMobile: true, hasTouch: true, deviceScaleFactor: 2});
-    for (const context of [desktop, mobile]) {
-      await context.addInitScript(observeRtc);
-      const page = await context.newPage();
-      page.setDefaultTimeout(timeout);
-      page.on('pageerror', err => errors.push(err.message));
-      pages.push(page);
+    const launches = await Promise.allSettled(actors.map(a => openBrowser(a, playwright)));
+    const failed = launches.find(result => result.status === 'rejected');
+    if (failed) throw failed.reason;
+    if (solve) await sameInvitation(h, g, site, playwright);
+    const invite = await admission(h, g, site, !solve);
+    step = 'личные и отправленные материалы';
+    for (const [i, a] of actors.entries()) {
+      a.privateText = 'Личная версия ' + a.name + ' ' + a.code;
+      a.shareText = 'Проверь этот источник, ' + a.name + ' ' + a.code;
+      await recordNote(a, a.privateText);
+      await recordNote(a, a.shareText);
+      a.photo = await uploadPhoto(a, i + 71);
     }
-    const [host, guest] = pages;
-    await enter(host, url, hostName);
-    await enter(guest, url, guestName);
-    await action(host, 'start').click();
-    await Promise.all(pages.map(page => action(page, 'intro').waitFor()));
-    const [hostRole, guestRole] = await Promise.all([readRole(host, hostName), readRole(guest, guestName)]);
-    assert.notEqual(hostRole, guestRole);
-    await Promise.all(pages.map(page => action(page, 'intro').click()));
-    await Promise.all(pages.map(page => page.waitForFunction(() => window.__testRtc?.().open)));
-    console.log('Два участника, две разные роли, WebRTC открыт.');
+    assert.notEqual(h.photo.hash, g.photo.hash);
+    for (const [a, peer] of [[h, g], [g, h]]) privacy(await refresh(a), a, peer, false);
+    for (const [a, peer] of [[h, g], [g, h]]) {
+      await refresh(a);
+      await share(a, peer, false);
+      await share(a, peer, true);
+    }
+    for (const [a, peer] of [[h, g], [g, h]]) {
+      privacy(await refresh(a), a, peer, true);
+      await tab(a.page, 'board');
+      const dossier = await a.page.locator('#app').textContent();
+      assert.ok(dossier.includes(peer.shareText) && !dossier.includes(peer.privateText));
+      await tab(a.page, 'main');
+    }
 
-    step = 'личная запись и фотография';
-    const privateText = 'Моя личная гипотеза о времени съёмки, ' + code;
-    await note(host, privateText);
-    const refs = p => form(p, 'note').locator('select[name="ref"] option')
-      .evaluateAll(options => options.map(o => o.value));
-    const [hostRefs, guestRefs] = await Promise.all([refs(host), refs(guest)]);
-    const source = hostRefs.find(id => !guestRefs.includes(id)) || 'collage';
-    await tab(host, 'board');
-    await action(host, 'upload').click();
-    const upload = form(host, 'upload');
-    await upload.locator('input[type="file"]').setInputFiles({
-      name: 'sverka.png', mimeType: 'image/png', buffer: await fixture(host)});
-    await upload.locator('[name="caption"]').fill('Снимок для сверки ' + code);
-    await submit(upload);
-    const digest = await photoHash(host);
-    const photoId = await action(host, 'share').getAttribute('data-val');
-    assert.ok(photoId && !hostRefs.includes(photoId));
+    step = 'комната без первого браузера';
+    assert.equal((await ready(h)).phase, 'round');
+    await h.context.close(); h.context = null;
+    await openPhoto(g, h.photo);
+    await tab(g.page, 'main');
+    await recordNote(g, 'Организатор вышел. Продолжаю сверку по полученному снимку.');
+    const council = await ready(g);
+    assert.equal(council.phase, 'council');
+    assert.ok(council.players.filter(p => !p.bot).every(p => p.ready));
+    await openBrowser(h, playwright);
+    const resumed = await refresh(h, invite);
+    assert.equal(resumed.phase, 'council');
+    assert.ok(resumed.me.ready);
+    privacy(resumed, h, g, true);
+    await openPhoto(h, g.photo);
+    await openPhoto(h, h.photo);
+    await tab(h.page, 'main');
+    await Promise.all(actors.map(a => form(a.page, 'propose').waitFor()));
+    console.log(engine + '-host: оба игрока готовы; при закрытом организаторе гость сохранил ход. Обе фотографии доставлены.');
 
-    step = 'передача исходника';
-    await tab(host, 'main');
-    await action(host, 'share').click();
-    const message = 'Сверим этот исходник вместе, ' + code;
-    await send(host, guestName, source, message);
-    const incoming = guest.locator('.record').filter({hasText: message});
-    await action(incoming, 'doc', source).click();
-    await action(guest, 'close').click();
-    await tab(guest, 'board');
-    assert.ok(!(await guest.locator('#app').textContent()).includes(privateText));
-    assert.equal(await action(guest, 'doc', photoId).count(), 0, 'Личное фото уже видно коллеге');
-    console.log('Исходник доставлен, чужая гипотеза и личное фото скрыты.');
-
-    step = 'передача и сверка фотографии';
-    const before = await guest.evaluate(() => window.__testRtc().bytes);
-    await tab(host, 'board');
-    await action(host, 'doc', photoId).first().click();
-    await action(host, 'share').click();
-    await send(host, guestName, photoId);
-    await action(guest, 'doc', photoId).first().click();
-    assert.equal(await photoHash(guest), digest, 'У получателя другая фотография');
-    const after = await guest.evaluate(() => window.__testRtc().bytes);
-    assert.ok(after - before > 5000, 'Получатель не получил объём фотографии по WebRTC');
-
-    step = 'возврат после перезагрузки';
-    await guest.reload({waitUntil: 'domcontentloaded'});
-    await action(guest, 'tab', 'role').waitFor();
-    assert.equal(await readRole(guest, guestName), guestRole);
-    await guest.waitForFunction(() => window.__testRtc?.().open);
-    await tab(guest, 'board');
-    assert.ok(!(await guest.locator('#app').textContent()).includes(privateText));
-    await action(guest, 'doc', photoId).first().click();
-    assert.equal(await photoHash(guest), digest);
-    console.log('Копия фото совпадает до и после возврата в свою роль.');
-
-    step = 'общий совет';
-    await tab(guest, 'main');
-    await note(guest, 'Сверим источник подписи перед общей публикацией.');
-    await action(host, 'ready').click();
-    await action(guest, 'ready').click();
-    await Promise.all(pages.map(page => form(page, 'propose').waitFor()));
-    console.log('Оба участника видят первый совет.');
-
-    step = 'первый запрос и второй раунд';
-    await approve(pages, {text: solve ? 'Кто звучит на этой фонограмме?' : 'За что Егор получил деньги?'}, ['collage']);
-    await Promise.all(pages.map(p => p.getByRole('heading', {name:'Проверка источников', exact:true}).waitFor()));
-    await action(guest, 'ask').click();
-    const request = form(guest, 'ask');
+    step = 'советы и архив';
+    await approve(actors, {text: solve ? 'Кто звучит на этой фонограмме?' : 'За что Егор получил деньги?'}, ['collage']);
+    await Promise.all(actors.map(a => a.page.getByRole('heading', {name: 'Проверка источников', exact: true}).waitFor()));
+    await action(g.page, 'ask').click();
+    const request = form(g.page, 'ask');
     await request.locator('[name="text"]').fill('За что Егор получил деньги по расписке?');
-    await submit(request);
-    await guest.getByText('Ответ архива сохранён во входящих.', {exact:true}).waitFor();
-    await listen(guest, 'veraTape', 5.0, 'Список тогда утвердила я');
-    await finishRound(pages, ['Проверим, кто был виден у стола.', 'Есть разница между голосом и присутствием в кадре.']);
+    await command(g, () => submit(request));
+    await g.page.getByText('Ответ архива сохранён во входящих.', {exact: true}).waitFor();
+    await listen(g, 'veraTape', 'vera.wav', 5.0, 'Список тогда утвердила я');
+    await finishRound(actors, ['Проверим, кто был виден у стола.', 'Есть разница между голосом и присутствием в кадре.']);
+    await approve(actors, {text: solve ? 'Пришлите непрерывный общий план.' : 'Кто был за столом на полосах портретной камеры?'}, ['collage']);
+    await Promise.all(actors.map(a => a.page.getByRole('heading', {name: 'Реконструкция', exact: true}).waitFor()));
+    await listen(h, 'levTape', 'lev.wav', 5.9, 'Я смонтировал титры');
+    await finishRound(actors, ['Сравним две полосы с полным листом съёмки.', 'Отметка времени встречается в обоих дублях.']);
 
-    step = 'второй запрос и третий раунд';
-    await approve(pages, {text: solve ? 'Пришлите непрерывный общий план.' : 'Кто был за столом на полосах портретной камеры?'}, ['collage']);
-    await Promise.all(pages.map(p => p.getByRole('heading', {name:'Реконструкция', exact:true}).waitFor()));
-    await listen(host, 'levTape', 5.9, 'Я смонтировал титры');
-    await finishRound(pages, ['Сравним две полосы с полным листом съёмки.', 'Отметка времени встречается в обоих дублях.']);
-
-    step = 'общий вердикт';
-    const fields = solve ? {
-      who:'Мы обвиняем Ингу Ракитину.',
-      lie:'Инга утверждала, что во втором дубле в момент падения сидела за столом чтецов.',
-      why:'Инга подписала перевод десятой семейной выплаты на лечение пяти выживших. Вера сама утвердила сокращённый список.',
-      proof:'Лист съёмки указывает, что карточка АЛЯ появилась во втором дубле. На общем плане двое гостей сидят за столом, третий толкает Веру. На портретном листе во втором дубле за столом Егор и Лев.'
-    } : {
-      who:'Мы обвиняем Егора.',
-      lie:'В пересылке его имя стояло под снимком.',
-      why:'Он был зол из-за пропуска имени матери.',
-      proof:'Мы доверились подписи под двумя кадрами.'
-    };
-    const refsForVerdict = solve ? ['sheet','wide','portraits','fund','statement'] : ['collage'];
-    await approve(pages, fields, refsForVerdict);
-    for (const page of pages) {
-      await page.getByRole('heading', {name:solve ? 'Дело раскрыто' : 'Ошибочное обвинение',exact:true}).waitFor();
-      await page.getByRole('heading', {name:solve ? '10 из 10' : '0 из 10',exact:true}).waitFor();
-      await page.getByText('Что подала команда', {exact:true}).click();
-      assert.ok((await page.locator('#app').innerText()).includes(fields.proof));
+    step = 'вердикт';
+    const fields = verdicts[solve ? 0 : 1];
+    await approve(actors, fields, solve ? ['sheet', 'wide', 'portraits', 'fund', 'statement'] : ['collage']);
+    for (const a of actors) {
+      await a.page.getByRole('heading', {name: solve ? 'Дело раскрыто' : 'Ошибочное обвинение', exact: true}).waitFor();
+      await a.page.getByRole('heading', {name: solve ? '10 из 10' : '0 из 10', exact: true}).waitFor();
+      await a.page.getByText('Что подала команда', {exact: true}).click();
+      assert.ok((await a.page.locator('#app').innerText()).includes(fields.proof));
+      const personal = a.page.locator('.panel').filter({has: a.page.getByRole('heading', {name: 'Личные задачи'})});
+      for (const player of actors) {
+        const row = personal.locator('article').filter({has: a.page.getByRole('heading', {
+          name: player.name + ' · ' + player.role, exact: true})});
+        assert.ok((await row.innerText()).includes(player.goal));
+      }
+      const other = actors.find(player => player !== a);
+      assert.ok(!(await a.page.locator('#app').textContent()).includes(other.privateText));
+      assert.deepEqual(a.errors, []);
     }
-    console.log(solve ? 'Доказанное раскрытие, 10/10 на обоих устройствах.' : 'Ошибочное обвинение, 0/10 на обоих устройствах.');
-    assert.deepEqual(errors, [], 'В браузерах возникли необработанные исключения');
+    console.log(engine + '-host: записи воспроизведены в обоих движках, итог у каждого ' + (solve ? '10/10.' : '0/10.'));
   } catch (error) {
-    const state = await Promise.all(pages.map(p => p.locator('h1, [role=alert], #toast')
-      .allTextContents().catch(() => [])));
-    console.error('Этап:', step, 'Экраны:', JSON.stringify(state), 'Ошибки JS:', errors);
+    const screens = await Promise.all(actors.map(a => a.page && !a.page.isClosed() ?
+      a.page.locator('h1, [role=alert], #toast').allTextContents().catch(() => []) : []));
+    console.error(engine + '-host:', step, 'Экраны:', JSON.stringify(screens));
     throw error;
-  } finally { await browser.close(); }
+  } finally { await Promise.all(actors.filter(a => a.context).map(a => a.context.close())); }
 }
-main(true).then(() => main(false)).catch(error => { console.error(error.message); process.exitCode = 1; });
+
+(async () => {
+  const raw = process.argv[2] || process.env.QUEST_URL;
+  assert.ok(raw, 'Supply a real HTTPS deployment URL or set QUEST_URL');
+  const site = new URL(raw);
+  assert.equal(site.protocol, 'https:');
+  site.searchParams.delete('duo'); site.searchParams.delete('room'); site.hash = '';
+  const mode = process.env.QA_CASE || 'all';
+  assert.ok(['all', 'chromium-host', 'webkit-host'].includes(mode));
+  const playwright = require(process.env.QA_PLAYWRIGHT || 'playwright');
+  const temp = await fs.realpath(os.tmpdir()), root = await fs.mkdtemp(path.join(temp, 'quest-https-qa-'));
+  try {
+    for (const engine of ['chromium', 'webkit']) {
+      if (mode === 'all' || mode === engine + '-host') await runCase(engine, root, site.href, playwright);
+    }
+  } finally {
+    const resolved = await fs.realpath(root);
+    assert.ok(path.dirname(resolved) === temp && path.basename(resolved).startsWith('quest-https-qa-'));
+    await fs.rm(resolved, {recursive: true, force: true, maxRetries: 3});
+  }
+})().catch(err => { console.error(err.message); process.exitCode = 1; });

@@ -1,13 +1,16 @@
 import {handle} from './api.mjs';
 import {assets} from './dist/assets.mjs';
 
+const webOrigin='https://emp1resin.github.io';
 function storage(env) {
-  const {DB,BUCKET}=env;
+  const {BUCKET}=env;
+  const DB=env.DB.withSession?.('first-primary')??env.DB;
   const read=async (sql,value)=>{
     const row=await DB.prepare(sql).bind(value).first();
     return row?JSON.parse(row.state):null;
   };
   return {
+    allowsOrigin:origin=>origin===webOrigin,
     load:code=>read('SELECT state FROM rooms WHERE code=?',code),
     byCreator:token=>read('SELECT state FROM rooms WHERE creator=?',token),
     insert:async (room,creator)=>{
@@ -20,10 +23,17 @@ function storage(env) {
         .bind(room.version,JSON.stringify(room),room.code,revision).run();
       return result.meta.changes===1;
     },
-    putPhoto:(code,id,bytes)=>BUCKET.put(code+'/'+id+'.jpg',bytes,{httpMetadata:{contentType:'image/jpeg'}}),
+    putPhoto:(code,id,bytes)=>BUCKET
+      ? BUCKET.put(code+'/'+id+'.jpg',bytes,{httpMetadata:{contentType:'image/jpeg'}})
+      : DB.prepare('INSERT INTO photos (code,id,bytes) VALUES (?,?,?) ON CONFLICT(code,id) DO NOTHING')
+          .bind(code,id,bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength)).run(),
     getPhoto:async (code,id)=>{
-      const object=await BUCKET.get(code+'/'+id+'.jpg');
-      return object?object.arrayBuffer():null;
+      if(BUCKET){
+        const object=await BUCKET.get(code+'/'+id+'.jpg');
+        return object?object.arrayBuffer():null;
+      }
+      const bytes=await DB.prepare('SELECT bytes FROM photos WHERE code=? AND id=?').bind(code,id).first('bytes');
+      return bytes==null?null:new Uint8Array(bytes);
     }
   };
 }
@@ -48,4 +58,28 @@ function staticResponse(request) {
   headers.set('Content-Length',String(bytes.length));
   return new Response(request.method==='HEAD'?null:bytes,{status,headers});
 }
-export default {fetch(request,env){return handle(request,storage(env),staticResponse);}};
+export default {
+  async fetch(request,env) {
+    const url=new URL(request.url);
+    if(!url.pathname.startsWith('/api/'))return staticResponse(request);
+    const origin=request.headers.get('origin');
+    const cors=new Headers({'Vary':'Origin','Cache-Control':'no-store'});
+    if(origin) {
+      if(origin!==webOrigin&&origin!==url.origin)return new Response('Эта страница не подключена к игре.',{status:403,headers:cors});
+      cors.set('Access-Control-Allow-Origin',origin);
+    }
+    if(request.method==='OPTIONS'){
+      cors.set('Access-Control-Allow-Methods','GET, POST, OPTIONS');
+      cors.set('Access-Control-Allow-Headers','Authorization, Content-Type, X-Action-Id, Cache-Control, Pragma');
+      cors.set('Access-Control-Max-Age','86400');
+      return new Response(null,{status:204,headers:cors});
+    }
+    if(!env.DB)return Response.json({error:'Хранилище комнаты временно недоступно.'},{status:503,headers:cors});
+    const store=storage(env);
+    store.inviteOrigin=()=>origin===webOrigin?webOrigin:url.origin;
+    const response=await handle(request,store,staticResponse);
+    const headers=new Headers(response.headers);
+    for(const [key,value] of cors)headers.set(key,value);
+    return new Response(response.body,{status:response.status,headers});
+  }
+};

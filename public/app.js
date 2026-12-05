@@ -4,7 +4,8 @@ const args=new URLSearchParams(location.search);
 const requestedDuo=(args.get('duo')||'').trim().toUpperCase();
 const quickCode=/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/.test(requestedDuo)?requestedDuo:'';
 const apiFetch=(path,options)=>globalThis.questFetch?globalThis.questFetch(path,options):fetch(path,options);
-const store=(k,v)=>{try{if(v===undefined)return localStorage.getItem('perek2:'+k);if(v===null)localStorage.removeItem('perek2:'+k);else localStorage.setItem('perek2:'+k,v);}catch{}return null;};
+const storagePrefix=globalThis.questStoragePrefix||'perek2:';
+const store=(k,v)=>{try{if(v===undefined)return localStorage.getItem(storagePrefix+k);if(v===null)localStorage.removeItem(storagePrefix+k);else localStorage.setItem(storagePrefix+k,v);}catch{}return null;};
 const hex=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
 const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const paragraphs=s=>String(s??'').split(/\n+/).filter(Boolean).map(x=>'<p>'+escape(x)+'</p>').join('');
@@ -36,6 +37,7 @@ async function req(path,options={}){
 }
 const post=(path,b)=>req(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
 function setRoom(next){
+  if(room?.code===next.code&&room.me.id===next.me.id&&room.rev>next.rev)return;
   const old=room;room=next;code=room.code;offline=false;
   if(old&&(old.phase!==room.phase||old.round!==room.round)){view=null;tab='main';clarify='';editDraft=false;noteMsg='';scrollTo(0,0);}
 }
@@ -77,8 +79,8 @@ function home(){
 function lobby(){
   const target=room.mode==='duo'?2:room.size;
   return heading('Комната '+code,'Собирается редакция',room.mode==='duo'?'Откройте ссылку на втором устройстве и войдите под другим именем.':'Друзья могут открыть приглашение или ввести код комнаты.')+
-    '<div class="two">'+panel('<p class="kicker">Приглашение</p><h2 class="roomcode">'+code+'</h2><label class="field">Ссылка для второго устройства<input type="url" readonly value="'+escape(invite())+'" data-link></label>'+button('Скопировать ссылку','copy','secondary')+'<p class="hint">'+(room.mode==='duo'?'Два живых участника, '+(room.size-2)+' учебных.':'У каждого участника свой телефон или браузер.')+'</p>')+
-    panel('<p class="kicker">В комнате '+room.players.length+' из '+target+'</p><h2>Кто уже здесь</h2>'+list(room.players.map(p=>escape(p.name)+(p.id===room.me.id?' · вы':'')))+(room.host===room.me.id?button(room.players.length===target?'Раздать роли':'Ждём участников','start','primary','',room.players.length===target?'':'disabled'):'<p class="hint">После раздачи здесь появится ваша роль.</p>')+(globalThis.questFetch?'<p class="hint">Первый телефон ведёт комнату. Держите на нём игру открытой. После перерыва откройте ссылку снова на том же телефоне.</p>':''))+'</div>';
+    '<div class="two">'+panel('<p class="kicker">Приглашение</p><h2 class="roomcode">'+code+'</h2><label class="field">Ссылка для второго устройства<input type="text" inputmode="url" readonly value="'+escape(invite())+'" data-link></label>'+button('Скопировать ссылку','copy','secondary')+'<p class="hint">'+(room.mode==='duo'?'Два живых участника, '+(room.size-2)+' учебных.':'У каждого участника свой телефон или браузер.')+'</p>')+
+    panel('<p class="kicker">В комнате '+room.players.length+' из '+target+'</p><h2>Кто уже здесь</h2>'+list(room.players.map(p=>escape(p.name)+(p.id===room.me.id?' · вы':'')))+(room.host===room.me.id?button(room.players.length===target?'Раздать роли':'Ждём участников','start','primary','',room.players.length===target?'':'disabled'):'<p class="hint">После раздачи здесь появится ваша роль.</p>')+(globalThis.questFetch?'<p class="hint">Комната сохранена на сервере. Можно закрыть вкладку и вернуться по приглашению.</p>':''))+'</div>';
 }
 const tabnav=()=>'<nav class="tabs" aria-label="Разделы">'+[['main',room.phase==='done'?'Итог':'Сейчас'],['board','Досье'],['role','Профиль']].map(([n,t])=>button(t,'tab','tab '+(tab===n?'selected':''),n,'aria-pressed="'+(tab===n)+'"')).join('')+'</nav>';
 const titleOf=id=>room.docs[id]?.title||'Материал';

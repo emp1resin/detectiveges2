@@ -37,9 +37,11 @@ async function bundle(file){
   const id='module'+bundled.size;bundled.set(file,id);
   return 'const '+id+'=(()=>{\n'+imports.join('\n')+'\n'+module+'\nreturn {'+names.join(',')+'};\n})();\n';
 }
-let code='const embedded={assets:'+JSON.stringify(assets)+'};\n';
+let code='';
 for(const file of ['case.mjs','game.mjs','api.mjs','worker.mjs'])code+=await bundle(file);
-await writeFile(join(output,'server','index.js'),code);
+await writeFile(join(output,'server','index.js'),'const embedded={assets:'+JSON.stringify(assets)+'};\n'+code);
+await mkdir(join(output,'dashboard'),{recursive:true});
+await writeFile(join(output,'dashboard','worker.js'),'const embedded={assets:{}};\n'+code);
 try { await copyFile(join(root,'.openai','hosting.json'),join(output,'.openai','hosting.json')); }
 catch(error) { if(error.code!=='ENOENT')throw error; }
 console.log('Готов серверный модуль с '+Object.keys(assets).length+' ресурсами.');
