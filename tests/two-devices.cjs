@@ -13,6 +13,8 @@ const form = (p, key) => p.locator('form[data-form="' + key + '"]');
 const submit = node => node.locator('button[type="submit"]').click();
 const tab = (p, name) => action(p, 'tab', name).click();
 const roomPath = a => '/api/rooms/' + a.code;
+const allowedSite = url => url.protocol === 'https:' ||
+  (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname));
 
 function disableRtc() {
   for (const key of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'mozRTCPeerConnection']) {
@@ -25,7 +27,8 @@ async function openBrowser(actor, playwright) {
   const settings = ios ? playwright.devices['iPhone 13'] : {viewport: {width: 1280, height: 800}};
   actor.context = await playwright[actor.engine].launchPersistentContext(actor.profile, {
     ...settings, locale: 'ru-RU', serviceWorkers: 'block', timeout: waitMs,
-    executablePath: ios ? process.env.QA_WEBKIT : process.env.QA_CHROMIUM,
+    executablePath: actor.executable || (ios ? process.env.QA_WEBKIT : process.env.QA_CHROMIUM),
+    args: actor.engine === 'chromium' ? ['--disable-breakpad', '--disable-crash-reporter', '--disable-gpu'] : undefined,
   });
   await actor.context.addInitScript(disableRtc);
   actor.page = await actor.context.newPage();
@@ -38,7 +41,7 @@ function waitResponse(p, method, endpoint, predicate = () => true) {
   return p.waitForResponse(response => {
     const url = new URL(response.url());
     const matches = typeof endpoint === 'string' ? url.pathname.endsWith(endpoint) : endpoint.test(url.pathname);
-    return url.protocol === 'https:' && matches && response.request().method() === method &&
+    return allowedSite(url) && matches && response.request().method() === method &&
       predicate(response);
   });
 }
@@ -89,7 +92,7 @@ async function copiedInvitation(p) {
   assert.equal(value, await p.locator('input[data-link]').inputValue());
   if (selected) await p.keyboard.press('ControlOrMeta+c');
   const link = new URL(value);
-  assert.equal(link.protocol, 'https:');
+  assert.ok(allowedSite(link), 'Ссылка должна вести на общедоступный HTTPS или тестовый localhost');
   assert.ok(link.searchParams.has('room') && !link.searchParams.has('duo'));
   return link;
 }
@@ -166,17 +169,20 @@ async function admission(h, g, startUrl, quick) {
     a.id = room.me.id; a.role = room.me.role.name;
     a.goal = room.me.role.goal; a.secret = room.me.role.secret; a.recovery = room.me.recovery;
     a.ref = room.me.task.grant[0] || 'collage';
+    assert.equal(room.cooperative, true);
+    const partner = a === h ? g : h;
+    assert.equal(room.me.task.partner.name, partner.name);
+    await a.page.locator('.partner').filter({hasText: partner.name}).waitFor();
   }
   assert.notEqual(h.role, g.role);
   assert.notEqual(h.id, g.id);
   return invite.href;
 }
-
 async function recordNote(a, text) {
   const note = form(a.page, 'note');
   await note.locator('[name="text"]').fill(text);
   const room = await command(a, () => submit(note));
-  assert.ok(room.me.notes.some(n => n.text === text));
+  assert.ok(room.me.notes.some(n => n.round === room.round && n.text === text));
   await a.page.locator('.record').getByText(text, {exact: true}).first().waitFor();
   await action(a.page, 'ready').waitFor();
   return room;
@@ -271,6 +277,7 @@ function privacy(room, self, other, shared) {
   assert.ok(!room.board.includes(other.photo.id));
 }
 async function ready(a) {
+  assert.ok(await a.page.locator('[data-partner]').inputValue(), 'Зафиксирован реальный партнёр по текущей сверке');
   return command(a, () => action(a.page, 'ready').click());
 }
 async function finishRound(actors, texts) {
@@ -291,7 +298,9 @@ async function approve(actors, fields, refs) {
 async function listen(a, doc, file, seconds, phrase) {
   const p = a.page;
   await tab(p, 'board');
-  await action(p, 'doc', doc).first().click();
+  const voices = p.locator('details[data-fold="voices"]');
+  if (!(await voices.evaluate(el => el.open))) await voices.locator('summary').click();
+  await action(voices, 'doc', doc).click();
   const audio = p.locator('#app audio');
   const media = await audio.evaluate(async el => {
     const response = await fetch(el.src, {cache: 'no-store'});
@@ -336,8 +345,9 @@ const verdicts = [{
 }];
 
 async function runCase(engine, root, site, playwright) {
-  const solve = engine === 'chromium', guestEngine = solve ? 'webkit' : 'chromium';
+  const solve = engine === 'chromium', guestEngine = process.env.QA_GUEST_ENGINE || (solve ? 'webkit' : 'chromium');
   const actors = [engine, guestEngine].map((e, i) => ({engine: e, errors: [],
+    executable: i === 1 ? process.env.QA_GUEST_EXECUTABLE : undefined,
     name: i === 0 ? 'Руслан QA' : 'Лена QA', profile: path.join(root, engine + '-' + i)}));
   const [h, g] = actors;
   let step = 'вход';
@@ -423,20 +433,20 @@ async function runCase(engine, root, site, playwright) {
       assert.ok(!(await a.page.locator('#app').textContent()).includes(other.privateText));
       assert.deepEqual(a.errors, []);
     }
-    console.log(engine + '-host: записи воспроизведены в обоих движках, итог у каждого ' + (solve ? '10/10.' : '0/10.'));
+    console.log(engine + '-host / ' + guestEngine + '-guest: записи воспроизведены в обоих браузерах, итог у каждого ' + (solve ? '10/10.' : '0/10.'));
   } catch (error) {
     const screens = await Promise.all(actors.map(a => a.page && !a.page.isClosed() ?
       a.page.locator('h1, [role=alert], #toast').allTextContents().catch(() => []) : []));
-    console.error(engine + '-host:', step, 'Экраны:', JSON.stringify(screens));
+    console.error(engine + '-host:', step, error.message, 'Экраны:', JSON.stringify(screens));
     throw error;
   } finally { await Promise.all(actors.filter(a => a.context).map(a => a.context.close())); }
 }
 
 (async () => {
   const raw = process.argv[2] || process.env.QUEST_URL;
-  assert.ok(raw, 'Supply a real HTTPS deployment URL or set QUEST_URL');
+  assert.ok(raw, 'Supply a deployment URL or set QUEST_URL');
   const site = new URL(raw);
-  assert.equal(site.protocol, 'https:');
+  assert.ok(allowedSite(site), 'Use a real HTTPS URL or a loopback test server');
   site.searchParams.delete('duo'); site.searchParams.delete('room'); site.hash = '';
   const mode = process.env.QA_CASE || 'all';
   assert.ok(['all', 'chromium-host', 'webkit-host'].includes(mode));
@@ -449,6 +459,9 @@ async function runCase(engine, root, site, playwright) {
   } finally {
     const resolved = await fs.realpath(root);
     assert.ok(path.dirname(resolved) === temp && path.basename(resolved).startsWith('quest-https-qa-'));
-    await fs.rm(resolved, {recursive: true, force: true, maxRetries: 3});
+    await fs.rm(resolved, {recursive: true, force: true, maxRetries: 4, retryDelay: 200}).catch(error => {
+      if (error.code !== 'EBUSY' && error.code !== 'EPERM') throw error;
+      console.warn('Остались временные файлы закрытого тестового профиля.');
+    });
   }
 })().catch(err => { console.error(err.stack || err.message); process.exitCode = 1; });

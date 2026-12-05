@@ -6,13 +6,13 @@ import {dirname,resolve,extname,sep} from 'node:path';
 import {handle} from './api.mjs';
 import {createStore} from './local-store.mjs';
 const root=dirname(fileURLToPath(import.meta.url)),pub=resolve(root,'public');
-const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webp':'image/webp','.jpg':'image/jpeg','.wav':'audio/wav','.ico':'image/x-icon'};
+const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webp':'image/webp','.jpg':'image/jpeg','.wav':'audio/wav','.mp3':'audio/mpeg','.ico':'image/x-icon'};
 export async function staticFile(request){
   if(request.method!=='GET'&&request.method!=='HEAD')return new Response(null,{status:405});
   const path=new URL(request.url).pathname;
   if(path==='/favicon.ico')return new Response(null,{status:204});
   const entry=path==='/'?'index.html':path.slice(1);
-  if(!/^(?:index\.html|app\.js|style\.css|assets\/[a-zA-Z0-9_.-]+)$/.test(entry))return new Response('Не найдено',{status:404});
+  if(!/^(?:index\.html|app\.js|voices\.js|style\.css|assets\/(?:audio\/)?[a-zA-Z0-9_.-]+)$/.test(entry))return new Response('Не найдено',{status:404});
   const file=resolve(pub,entry);if(!file.startsWith(pub+sep))return new Response(null,{status:404});
   try{const s=await stat(file);if(!s.isFile())return new Response(null,{status:404});let bytes=await readFile(file);const headers={'Content-Type':types[extname(file)]??'application/octet-stream','Cache-Control':'no-cache','X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','Accept-Ranges':'bytes'};
     const range=request.headers.get('range')?.match(/^bytes=(\d+)-(\d*)$/);let status=200;

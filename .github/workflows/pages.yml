@@ -40,7 +40,7 @@ jobs:
   verify:
     needs: publish
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 18
     strategy:
       fail-fast: false
       matrix:
@@ -59,3 +59,8 @@ jobs:
           QA_CASE: ${{ matrix.entry }}
           QUEST_URL: ${{ needs.publish.outputs.url }}play/
         run: node tests/two-devices.cjs
+      - name: Test all rounds, offline notes, photo draft and role recovery
+        env:
+          QA_CASE: ${{ matrix.entry }}
+          QUEST_URL: ${{ needs.publish.outputs.url }}play/
+        run: node tests/mobile-scenarios.cjs

@@ -10,7 +10,10 @@ export function createStore(directory){
   const upd=db.prepare('UPDATE rooms SET rev=?,state=? WHERE code=? AND rev=?');
   const unpack=row=>row?JSON.parse(row.state):null;
   return {load:c=>unpack(byCode.get(c)),byCreator:t=>unpack(byCreator.get(t)),insert:(r,t)=>!!ins.run(r.code,t,r.version,JSON.stringify(r)).changes,save:(r,old)=>!!upd.run(r.version,JSON.stringify(r),r.code,old).changes,
-    putPhoto:(c,id,data)=>writeFileSync(join(root,c+'-'+id+'.jpg'),data),
+    putPhoto:(c,id,data)=>{
+      try{writeFileSync(join(root,c+'-'+id+'.jpg'),data,{flag:'wx'});}
+      catch(error){if(error.code!=='EEXIST')throw error;}
+    },
     getPhoto:(c,id)=>{const f=join(root,c+'-'+id+'.jpg');return existsSync(f)?readFileSync(f):null;},close:()=>db.close()};
 }
 
