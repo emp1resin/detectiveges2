@@ -17,17 +17,19 @@ concurrency:
   cancel-in-progress: false
 jobs:
   voice:
+    if: github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'Collect verified recordings')
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
-        actor: ${{ fromJSON((inputs.cast == 'all' || github.ref_name == 'audio-open-all') && '["narrator","egor","inga","lev"]' || '["lev"]') }}
+        actor: ${{ fromJSON((inputs.cast == 'all' || (github.event_name == 'push' && github.ref_name == 'audio-open-all')) && '["narrator","egor","inga","lev"]' || '["lev"]') }}
     env:
       OMP_NUM_THREADS: "4"
       MKL_NUM_THREADS: "4"
       OPENBLAS_NUM_THREADS: "4"
       HF_HUB_DISABLE_TELEMETRY: "1"
+      HF_HUB_DISABLE_IMPLICIT_TOKEN: "1"
       TOKENIZERS_PARALLELISM: "false"
       DO_NOT_TRACK: "1"
     steps:
@@ -47,8 +49,9 @@ jobs:
           python -m pip install --no-cache-dir -r .github/voicebuild/requirements.txt
       - name: Render and check playable files
         run: |
-          python .github/voicebuild/render.py --actor "${{ matrix.actor }}" --out voice-output
+          mkdir -p voice-output
           python -m pip freeze > voice-output/packages.txt
+          python .github/voicebuild/render.py --actor "${{ matrix.actor }}" --out voice-output
       - name: Retain recordings and observed transcripts
         if: always()
         uses: actions/upload-artifact@v4
