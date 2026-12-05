@@ -148,6 +148,12 @@ async function admission(h, g, startUrl, quick) {
   await join.locator('[name="name"]').fill(g.name);
   const joined = (await (await exchange(g.page, 'POST', roomPath(g) + '/join', () => submit(join))).json()).room;
   assert.deepEqual(joined.players.map(player => player.name).sort(), [h.name, g.name].sort());
+  await Promise.all([h, g].map(async actor => {
+    const poll = await waitResponse(actor.page, 'GET', roomPath(actor),
+      response => new URL(response.url()).searchParams.has('since') && response.status() === 204);
+    assert.ok(!poll.fromServiceWorker());
+    await actor.page.getByText('В комнате 2 из 2', {exact: true}).waitFor();
+  }));
   for (const a of [h, g]) {
     const blocked = await a.page.evaluate(() => !window.RTCPeerConnection && !window.webkitRTCPeerConnection);
     assert.ok(blocked, 'WebRTC must be unavailable during this test');

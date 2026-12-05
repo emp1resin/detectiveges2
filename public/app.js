@@ -17,7 +17,7 @@ const input=(label,name,opts='')=>'<label class="field">'+escape(label)+'<input 
 const area=(label,name,required=true)=>'<label class="field">'+escape(label)+'<textarea name="'+name+'" rows="3" '+(required?'required ':'')+'maxlength="'+(name==='proof'?1700:900)+'"></textarea></label>';
 const list=vals=>'<ul class="list">'+vals.map(x=>'<li>'+x+'</li>').join('')+'</ul>';
 let room=null,code=(args.get('room')||quickCode).trim().toUpperCase(),token=code?store('access:'+code):'',homeScreen=quickCode?'quick':code?'join':'home',tab='main',view=null,pending=false,query='',inviteOrigin=location.origin,homeError='',noteMsg='',editDraft=false,clarify='',lastPoll=0,offline=false,syncBusy=false,needPaint=false;
-const cachePhoto=new Map();let noticeTimer;
+const cachePhoto=new Map();let noticeTimer,pollController;
 function notify(s){toast.textContent=s;toast.className='notice';clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>{toast.textContent='';toast.className='';},4400);}
 const person=id=>room?.players.find(p=>p.id===id);
 const who=id=>id==='archive'?'Архив редакции':person(id)?.name||'Редакция';
@@ -30,7 +30,7 @@ function roomsUrl(s=''){return '/api/rooms/'+code+s;}
 function invite(){const u=new URL(location.pathname,inviteOrigin);u.searchParams.set('room',code);return u.href;}
 async function req(path,options={}){
   const headers=new Headers(options.headers||{});if(token)headers.set('Authorization','Bearer '+token);
-  let response;try{response=await apiFetch(path,{...options,headers,cache:'no-store'});}catch(cause){const e=new Error(cause.roomMessage||'Нет связи с комнатой. Черновик сохранён на этом устройстве.');e.net=true;throw e;}
+  let response;try{response=await apiFetch(path,{...options,headers,cache:'no-store'});}catch(cause){if(options.signal?.aborted)throw cause;const e=new Error(cause.roomMessage||'Нет связи с комнатой. Черновик сохранён на этом устройстве.');e.net=true;throw e;}
   if(response.status===204)return null;
   let v;try{v=await response.json();}catch{throw new Error('Вместо комнаты получена страница входа или ответ сети. Откройте ссылку заново.');}
   if(!response.ok){const e=new Error(v.error||'Комната не приняла запрос.');e.status=response.status;throw e;}return v;
@@ -50,17 +50,24 @@ async function action(b,{queue=false}={}){
 }
 async function sync(force=false){
   if(!token||!code||pending||syncBusy)return;syncBusy=true;
+  const controller=new AbortController();pollController=controller;
   try{
     const q=queues();while(q.length){try{const a=await post(roomsUrl('/action'),q[0]);setRoom(a.room);q.shift();putQueue(q);needPaint=true;}catch(e){if(e.net)throw e;if(e.status===403)throw e;if(e.status===409||e.status===400){q.shift();putQueue(q);notify(e.message);continue;}throw e;}}
-    const v=await req(roomsUrl()+(room&&!force?'?since='+room.rev:''));const wasOffline=offline;offline=false;lastPoll=Date.now();
+    if(controller.signal.aborted)return;
+    const v=await req(roomsUrl()+(room&&!force?'?since='+room.rev:''),{signal:controller.signal});
+    if(controller.signal.aborted)return;
+    const wasOffline=offline;offline=false;lastPoll=Date.now();
     if(v){const old=room;setRoom(v.room);const changedStage=old&&(old.phase!==room.phase||old.round!==room.round);needPaint=true;if(changedStage)force=true;}
     if(wasOffline)needPaint=true;
     const editing=document.activeElement?.matches('input:not([readonly]):not(:disabled), textarea:not([readonly]):not(:disabled), select:not(:disabled)');
     const writing=editing||[...document.querySelectorAll('audio')].some(a=>!a.paused);
     if((needPaint||force)&&(!writing||force)){draw();needPaint=false;}
-  }catch(e){if(e.status===403||e.status===404){token='';room=null;homeScreen='join';homeError=e.message;draw();}else if(!offline){offline=true;if(!room)homeError=e.message;draw();}}finally{syncBusy=false;}
+  }catch(e){if(controller.signal.aborted)return;if(e.status===403||e.status===404){token='';room=null;homeScreen='join';homeError=e.message;draw();}else if(!offline){offline=true;if(!room)homeError=e.message;draw();}}finally{pollController=null;syncBusy=false;}
 }
-addEventListener('online',()=>sync(true));addEventListener('offline',()=>{offline=true;draw();});document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync();});
+addEventListener('online',()=>sync(true));addEventListener('offline',()=>{offline=true;draw();});
+addEventListener('pagehide',()=>pollController?.abort());
+addEventListener('pageshow',e=>{if(e.persisted)sync(true);});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pollController?.abort();else sync();});
 setInterval(()=>{if(!document.hidden)sync();},1500);
 function home(){
   topbar.textContent='Дом культуры «ГЭС‑2»';
