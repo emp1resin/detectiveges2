@@ -46,7 +46,13 @@ export function route(round, text, sourceIds = []) {
   if (!full) return reply("clarify");
   const refs = new Set(Array.isArray(sourceIds) ? sourceIds : []);
   // A request can decline a source, or mention an object as the subject of a payment.
-  const question = full.replace(/(?<!\p{L})\p{L}{6,11}(?!\p{L})/gu, word =>
+  // A note about a completed check does not request that source a second time.
+  const pending = full.split(/(?<=[.!?;])\s+|\n+/u).filter(sentence => {
+    const alreadyRead = /уже\s+(?:видели|читали|посмотрели|прочитали|разобрали|проверили|сверили|получили)/u.test(sentence);
+    const asking = /\?|пришли|покаж|хотим|нуж|запрос|дайте|повтор|но |заново/u.test(sentence);
+    return !alreadyRead || asking;
+  }).join(" ");
+  const question = pending.replace(/(?<!\p{L})\p{L}{6,11}(?!\p{L})/gu, word =>
     catalogueWords.includes(word) ? word : catalogueWords.find(term => oneTypo(word, term)) || word)
     .replace(/(?:не интересу(?:ет|ют)|не проверя(?:ем|йте)|не надо проверять|не про|не нужен|не нужна|не нужны|(?:^|[,;:])\s*не)\s+[^,;.!?\n]{1,100}(?:[,;.!?\n]|$)\s*(?:а\s+)?/gu, " ")
     .replace(/(?:вместо|а не)\s+[^,;.!?\n]+/gu, " ");
@@ -57,7 +63,7 @@ export function route(round, text, sourceIds = []) {
   const sound = /звук|звуч|голос|фоногра?м+|микрофон|аудио|дорожк|слыш|вживую|(?:пленк|кассет).{0,18}слуш/u.test(question);
   const image = /видео|кадр|сним|фото|коллаж|изображ|скле|съемочн.{0,10}лист|лист.{0,10}съемк|пересылк|скриншот|исходник.{0,18}картин/u.test(question);
   const wideDoc = /общ\p{L}*\s+(?:непрерывн\p{L}*\s+)?план|(?:полный|целый|необрезанный|непрерывный)\s+(?:кадр|план|отрезок)|камер[ауы]\s+(?:целиком|общего плана)/u.test(question);
-  const portraitDoc = /портретн.{0,16}(?:камер|план|лист|полос)|контактн.{0,10}лист|обе полосы/u.test(question);
+  const portraitDoc = /портретн.{0,16}(?:камер|план|лист|полос)|портретк[ауеи](?!\p{L})|контактн.{0,10}лист|обе (?:ее |эти |их )?полосы/u.test(question);
   const wide = wideDoc || /(?:у|возле|рядом с)\s+(?:самой\s+)?вер(?:ы|ой)|у монитора|падени|толч[ок]|толкнул|встал.{0,8}стол|что (?:произошло|случилось) (?:с|у) вер/u.test(question);
   const portrait = portraitDoc || /за столом|за стол.{0,12}(?:сид|втор)|рассадк|сидел|сидящ|(?:кто|лица|имена).{0,20}(?:чтец|полос)|мест[ао] чтец/u.test(question);
   const unsupported = /(?:уличн|наружн).{0,14}камер|камер.{0,16}(?:на улице|у входа|снаружи)|переписк|телефонн.{0,10}(?:звон|сообщ)|геолокац|биллинг|отпечатк.{0,12}пальц|анализ крови|днк|обшук|обыск/u.test(question);
@@ -95,7 +101,7 @@ const guilt = /(?:убийц|убил|убив|винов|совершил|от�
 const denyGuilt = /(?:не\s+(?:убил|убийц|винов|толк|столк|соверш|сброс|обвиня|мог|сделал|причаст|она(?:\s|$)|(?:сама? )?(?:инг[ауие]|ракитин|распорядительниц|егор|синицын|лев(?:\s|$)|льв|громов|монтажер))|невинов|непричаст|исключаем|оправдываем|не (?:счита|дума|соглас|верим|верю|утвержда|полага)|нет доказательств|не доказано|не могла быть|не мог быть|якобы)/u;
 const plainName = /^(?:(?:наш(?:а версия| вывод| вердикт| ответ)|мы считаем|по нашему мнению|выбираем|это (?:была? )?|точно|вердикт|ответ)[\s,.:-]*)?(?:инг[ау](?: ракитин[ау])?|ракитин[ау]|распорядительниц[ау] фонда|егор[а]?(?: синицын[а]?)?|синицын[а]?|сын[а]? али|лев(?: громов)?|льва(?: громова)?|громов[а]?|монтажер[а]?)[\s,.-]*$/u;
 
-const otherActor = /(?<!\p{L})(?:ас[яю]|миш[ау]|жен[яю]|тимур[а]?|ра[яю]|кост[яю]|наил[ьяю]|охранник[а]?|оператор[а]?|ассистентк[ау]|кто-то (?:четвертый|посторонний))(?!\p{L})/u;
+const otherActor = /(?<!\p{L})(?:ас[яю]|миш[ау]|жен[яю]|тимур[а]?|ра[яю]|кост[яю]|наил[ьяю]|охранник[а]?|оператор[а]?|ассистентк[ау]|помощниц[ау] режиссера|кто-то (?:четвертый|посторонний))(?!\p{L})/u;
 const observedAccident = /(?:вера (?:упала|оступилась|упала вниз)\s+сама|вера сама (?:оступилась|упала)|это (?:был )?несчастный случай|никто (?:веру |ее )?не толкал)/u;
 const firstPerson = /(?:мы (?:считаем|установили|заключили|обвиняем)|наш(?: вывод|е заключение|а версия| вердикт)|по нашему мнению)/u;
 
@@ -106,15 +112,22 @@ function isReported(claim) {
 }
 
 function leavesOpen(text) {
+  const defer = /(?:обвинение|вердикт)\s+(?:пока\s+)?(?:откладываем|отложим)|(?<!не )(?<!не будем )(?:(?:откладываем|отложим) (?:пока )?(?:обвинение|вердикт))/u;
   return explicitOpen.test(text)
+    || splitClaims(text).some(claim => !isReported(claim) && !uncertain.test(claim) && defer.test(claim))
     || /^(?:никого|не знаем|неизвестно|неясно|пока не установили)[.! ]*$/u.test(text)
     || /кто (?:именно |это )?(?:виноват|убил|толкнул|был убийцей)[,\s-]+(?:мы )?не знаем|(?:отказываемся|не беремся) (?:обвинять|назвать)|материалов недостаточно,? чтобы обвинить/u.test(text);
 }
 
 function isNamedChoice(claim) {
-  const stripped = claim.replace(/^(?:(?:(?:мы |я )?(?:думаем|считаем|думаю|уверена?|уверены)|по мне|по нашим (?:источникам|данным)|на наш взгляд|все[- ]таки|значит|наш ответ|поэтому|по нашему мнению)[\s,.:!-]+(?:что\s+)?)+/u, "")
+  const writing = claim.match(/(?:^|[:,]\s*)(?:(?:мы|я) )?(?:впишем|вписываем|записываем|запишем|укажем)\s+(.+)$/u);
+  const stripped = (writing?.[1] ?? claim).replace(/^(?:(?:(?:мы |я )?(?:думаем|считаем|думаю|уверена?|уверены)|по мне|по нашим (?:источникам|данным)|на наш взгляд|все[- ]таки|значит|наш ответ|поэтому|по нашему мнению)[\s,.:!-]+(?:что\s+)?)+/u, "")
     .replace(/^(ракитин[ау])\s+(инг[ау])$/u, "$2 $1");
-  return plainName.test(stripped);
+  if (plainName.test(stripped)) return true;
+  const complete = stripped.match(/^(\p{L}+)\s+(ракитина|ракитину|синицын|синицына|громов|громова)$/u);
+  if (!complete) return false;
+  const givenNames = {ракитина:"инга",ракитину:"ингу",синицын:"егор",синицына:"егора",громов:"лев",громова:"льва"};
+  return oneTypo(complete[1], givenNames[complete[2]]);
 }
 
 function subjectOfVerdict(input) {
@@ -172,6 +185,38 @@ function asSet(refs) {
   return new Set(Array.isArray(refs) ? refs.filter(id => Object.hasOwn(EVIDENCE, id)) : []);
 }
 
+// Preserve quotations from archive documents, including «АЛЯ». A theory that the
+// team attributes to someone else or explicitly withdraws is not its evidence.
+const proposedTheory = /(?:чуж(?:ая|ую) верси|предл(?:ожи|ага)\p{L}*.{0,26}(?:версию|гипотезу|реконструкцию)|(?:версия|гипотеза) (?:редактора|коллеги|свидетеля)|по версии (?:редактора|коллеги|свидетеля)|(?:раньше|поначалу|сначала) (?:мы )?(?:думали|считали|предполагали))/u;
+const retractsTheory = /(?<!не )(?:отвергли|отвергаем|отбросили|отбрасываем|отказались от|отметаем)|не (?:принимаем|разделяем|поддерживаем)|(?:с этим|с ней|с этой версией) (?:мы )?не согласны/u;
+function ownEvidence(text) {
+  if (!proposedTheory.test(text) && !retractsTheory.test(text)) return text;
+  const withoutQuotes = text.replace(/«[^»]+»|"[^"]+"|“[^”]+”|„[^“]+“/gu, (quote, at) => {
+    if (quote.trim().split(/\s+/u).length < 3) return quote;
+    const before = text.slice(0, at).split(/[.!?;\n]/u).at(-1);
+    const after = text.slice(at + quote.length).replace(/^[\s,.:;!?—–-]+/u, "").split(/[.!?;\n]/u)[0];
+    return proposedTheory.test(before) || retractsTheory.test(after) ? " " : quote;
+  });
+  const kept = [];
+  let proposalStart = -1;
+  for (const claim of splitClaims(withoutQuotes.replace(/[^.!?;\n]*\?/gu, " "))) {
+    if (retractsTheory.test(claim)) {
+      if (proposalStart >= 0) kept.length = proposalStart;
+      else if (/^(?:(?:мы|я) (?:ее|это|эту версию|эту гипотезу)|(?:эту версию|эту гипотезу|это утверждение) (?:мы )?)/u.test(claim)) kept.pop();
+      proposalStart = -1;
+      continue;
+    }
+    if (proposalStart >= 0 && /(?:по наш(?:ей|им)|наш(?: вывод|а реконструкция)|мы (?:установили|сверили|проверили|нашли))/u.test(claim)) {
+      kept.length = proposalStart;
+      proposalStart = -1;
+    }
+    if (proposedTheory.test(claim)) proposalStart = kept.length;
+    kept.push(claim);
+  }
+  if (proposalStart >= 0) kept.length = proposalStart;
+  return kept.join(". ");
+}
+
 // Compare statements inside the same sentence. In particular, names attached to
 // one take cannot identify the people in the other by a matching time counter.
 function proofClaims(text) {
@@ -182,7 +227,7 @@ function proofClaims(text) {
 }
 
 const card = /карточ|таблич|надпис|плашк|оборот|пометк|обозначен/u;
-const lieWords = /лгал|солга|обман|врал|соврал|лож[ьн]|алиби|уверя|показа|объясн|утверж|настаива|притвор|заяв|сказа|говори|будто|якобы/u;
+const lieWords = /лгал|солга|обман|врал|соврал|лож[ьн]|алиби|уверя|показа|объясн|утверж|настаива|притвор|заяв|сказа|говори|пишет|написала|будто|якобы/u;
 const deniesTestimony = /(?:не (?:лгала|солгала|врала|соврала|утверждала|говорила|заявляла)|(?:это|сказала|говорила) правд|алиби (?:верно|подтвержд)|подтвержда\p{L}* (?:ее )?алиби|(?:будто|что|якобы)\s+(?:она\s+)?(?:там\s+)?не (?:сидела|была|находилась))/u;
 const onCamera = /кадр|портрет|полос|контактн.{0,8}лист|съемк|у6/u;
 const moneyWords = /выплат|компенсаци|деньг|денег|дол[яиюе]|сумм|строк|средств|перевод|семейн.{0,8}пай/u;
@@ -218,11 +263,11 @@ function motiveFacts(text) {
 }
 
 function assessFacts(report, subject) {
-  const lie = normalize(report.lie);
-  const proof = normalize(report.proof);
+  const lie = ownEvidence(normalize(report.lie));
+  const proof = ownEvidence(normalize(report.proof));
   const refs = asSet(report.refs);
   const claims = proofClaims(proof);
-  const motive = motiveFacts(normalize(report.why) + ". " + proof);
+  const motive = motiveFacts(ownEvidence(normalize(report.why)) + ". " + proof);
   const isSecond = c => takeTwo.test(c) || /(?:во втор(?:ом|ой)|второй\s*[-:=])/.test(c);
   const takeWrong = c => (takeOne.test(c) && markAlya.test(c) && !isSecond(c))
     || /(?:выбираем|совмещаем|берем|подходит|нужен)\s+(?:именно\s+)?перв\p{L}*\s+дубл/u.test(c)
@@ -241,7 +286,8 @@ function assessFacts(report, subject) {
     });
 
   const refuted = claims.filter(c => /солгал|обман|ложн|ложь|опроверг|алиби.{0,10}(?:руш|неверн)/u.test(c));
-  const lied = [...splitClaims(lie), ...refuted].some(c => {
+  const trustsAlibi = /(?<!не )(?:мы ей верим|я ей верю|верим ей|верю ей|согласны с ее (?:словами|объяснением)|принимаем ее алиби)/u.test(lie);
+  const lied = !trustsAlibi && [...splitClaims(lie), ...refuted].some(c => {
     const speaker = names.inga.test(c) || (subject === "inga" && /(?<!\p{L})она(?!\p{L})|сидела|стояла|была|оставалась/u.test(c));
     const statement = c.split(/(?:что|будто|якобы)\s+|:\s*/u).at(-1);
     if (/(?:стояла|пробегала|проходила|ушла из-за)/u.test(statement) && !/сидела/u.test(statement)) return false;
@@ -287,7 +333,7 @@ function assessFacts(report, subject) {
     portraits: refs.has("portraits") && pair,
     unparsedProof: proof.length >= 12 && !recognizedProof,
     differentAccuser: claims.some(c => {
-      if (!positiveAction.test(c) || takeOne.test(c) || /(?:будто|сначала|пересылк|подпис[ьи]|версия|гипотез)/u.test(c)) return false;
+      if (!positiveAction.test(c) || isReported(c) || proposedTheory.test(c) || /(?:будто|сначала|пересылк|подпис[ьи]|гипотез)/u.test(c)) return false;
       const actor = subjectOfVerdict(c);
       return Object.hasOwn(names, actor) && Object.hasOwn(names, subject) && actor !== subject;
     })

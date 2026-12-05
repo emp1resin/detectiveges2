@@ -138,7 +138,9 @@ function sceneAudio(id, fallback){
   const entry=globalThis.questVoices?.[id];
   const src=typeof entry==='string'?entry:entry?.src||fallback;
   if(!src)return '';
-  return '<audio class="audio" preload="metadata" controls src="'+escape(src)+'"></audio>';
+  const cue=room?.voices?.find(row=>row.id===id);
+  const label=cue?cue.title+' · '+cue.actor:room?.docs?.[id]?.title||'Запись из досье';
+  return '<audio class="audio" aria-label="'+escape(label)+'" preload="metadata" controls src="'+escape(src)+'"></audio>';
 }
 function introduction(replay=false){
   const r=room.me.role;
@@ -289,7 +291,7 @@ function archiveAsk(){
 function uploadView(){
   const draft=photoDraft;
   return button('Назад','close','quiet')+heading('Личное досье','Добавить фото','Снимок сначала увидите только вы. После сохранения его можно передать коллеге или положить на общую доску.')+
-    panel('<form class="form" data-form="upload" data-persist><label class="field">Фотография<input '+(draft?'':'required ')+'type="file" name="file" accept="image/*"></label><p class="meta" data-photo-draft aria-live="polite">'+(draft?escape(photoDraftMessage()):'Выберите снимок на устройстве.')+'</p>'+input('Что на снимке? (по желанию)','caption','maxlength="65"')+submit('Сохранить фотографию')+button('Убрать выбранный снимок','discard-photo','quiet','',draft?'':'hidden')+'</form>','entry');
+    panel('<form class="form" data-form="upload" data-persist><label class="field">Фотография<input '+(draft?'':'required ')+'type="file" name="file" accept="image/*" aria-describedby="photo-limit"></label><p class="meta" id="photo-limit">До 12 фотографий на комнату. Один снимок — до 35 МБ.</p><p class="meta" data-photo-draft aria-live="polite">'+(draft?escape(photoDraftMessage()):'Выберите снимок на устройстве.')+'</p>'+input('Что на снимке? (по желанию)','caption','maxlength="65"')+submit('Сохранить фотографию')+button('Убрать выбранный снимок','discard-photo','quiet','',draft?'':'hidden')+'</form>','entry');
 }
 function council(){
   const final=room.phase==='verdict',d=room.proposal,canDraft=room.me.active&&(!d||d.author===room.me.id&&editDraft);
@@ -587,6 +589,10 @@ app.addEventListener('submit',async e=>{
     if(err.status===409&&room)needPaint=true;
   }finally{pending=false;f.removeAttribute('aria-busy');if(sender)sender.disabled=false;}
 });
+app.addEventListener('play',e=>{
+  if(!(e.target instanceof HTMLAudioElement))return;
+  for(const recording of app.querySelectorAll('audio'))if(recording!==e.target&&!recording.paused)recording.pause();
+},true);
 app.addEventListener('click',async e=>{
   const el=e.target.closest('[data-act]');if(!el||pending)return;
   const k=el.dataset.act,v=el.dataset.val||'';

@@ -1,7 +1,7 @@
 // One fresh room, two mobile players and clean replacement profiles for both ways to recover a role.
 // Run with QUEST_URL and Playwright installed. No previously created room is accepted.
 const assert = require('node:assert/strict');
-const {randomInt} = require('node:crypto');
+const {createHash, randomInt} = require('node:crypto');
 const playwright = require(process.env.QA_PLAYWRIGHT || 'playwright');
 const timeout = 22000;
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -109,6 +109,23 @@ async function run() {
       executablePath: process.env.QA_GUEST_EXECUTABLE || (guestEngine === 'chromium' ? process.env.QA_CHROMIUM : undefined)
     });
     const h = await mobile(hostBrowser), originalGuest = await mobile(guestBrowser);
+    if (process.env.GITHUB_RUN_ID) {
+      // Check a separate handoff link in both browsers without claiming either seat.
+      const digest = createHash('sha256').update('two-phones/' + process.env.GITHUB_RUN_ID + '/' + (process.env.GITHUB_RUN_ATTEMPT || '1')).digest();
+      const handoff = new URL(home);
+      const handoffCode = Array.from(digest.subarray(0, 6), n => alphabet[n % alphabet.length]).join('');
+      handoff.searchParams.set('duo', handoffCode);
+      if (process.env.QUEST_SERVICE) {
+        const unclaimed = await h.request.get(new URL('/api/rooms/' + handoffCode, process.env.QUEST_SERVICE).href);
+        assert.equal(unclaimed.status(), 404, 'Ссылка должна вести в новую комнату');
+      }
+      for (const device of [h, originalGuest]) {
+        const response = await device.goto(handoff.href);
+        assert.ok(response && response.ok());
+        await form(device, 'quick').locator('[name="name"]').waitFor();
+      }
+      console.log('Ссылка для двух телефонов открывает форму имени. Оба места оставлены свободными.');
+    }
     for (const [p, name] of [[h, 'Ада'], [originalGuest, 'Илья']]) {
       await p.goto(quick.href);
       const admission = form(p, 'quick');
@@ -117,6 +134,24 @@ async function run() {
     }
     await h.getByText('В комнате 2 из 2', {exact: true}).waitFor();
     await send(h, '/action', () => button(h, 'start').click());
+    step = 'воспроизведение вступления на телефоне ведущего';
+    const recordings = h.locator('audio[controls]');
+    await recordings.nth(1).waitFor();
+    assert.equal(await recordings.count(), 2, 'Во вводной доступны рассказчик и Егор');
+    assert.notEqual(await recordings.nth(0).getAttribute('aria-label'), await recordings.nth(1).getAttribute('aria-label'));
+    // Both mobile layouts expose the native play button at the left of the audio controls.
+    for (const track of [0, 1]) {
+      const box = await recordings.nth(track).boundingBox();
+      assert.ok(box && box.width > 90 && box.height > 15);
+      await recordings.nth(track).click({position:{x:22, y:Math.floor(box.height / 2)}});
+      await h.waitForFunction(i => {
+        const players = document.querySelectorAll('audio[controls]');
+        return players[i].currentTime > 0.1 && !players[i].paused && players[1-i].paused;
+      }, track, {timeout:8000});
+    }
+    await recordings.nth(1).evaluate(player => player.pause());
+    console.log('Штатные кнопки запускают обе вступительные записи. Когда говорит Егор, рассказчик замолкает.');
+    step = 'раздача ролей';
     const roles = [];
     for (const p of [h, originalGuest]) {
       const {room} = await send(p, '/action', () => button(p, 'intro').click());

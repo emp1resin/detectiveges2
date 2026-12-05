@@ -63,4 +63,23 @@ jobs:
         env:
           QA_CASE: ${{ matrix.entry }}
           QUEST_URL: ${{ needs.publish.outputs.url }}play/
+          QUEST_SERVICE: https://detectiveges2-rooms.r-ahunzanof.workers.dev
         run: node tests/mobile-scenarios.cjs
+      - name: Decode every published recording and compare it with the approved file
+        env:
+          QA_CASE: ${{ matrix.entry }}
+          QUEST_URL: ${{ needs.publish.outputs.url }}play/
+          EXPECTED_VOICES: '22'
+        run: node tests/published-voices.cjs
+  verdict:
+    needs: publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Check conflicting evidence against the published room service
+        env:
+          QUEST_SERVICE: https://detectiveges2-rooms.r-ahunzanof.workers.dev
+        run: node tests/live-verdict.mjs

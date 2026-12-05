@@ -1,8 +1,25 @@
 // Only recordings that passed the listening and transcript checks are playable.
 globalThis.questVoices = {
+  '01': 'assets/audio/01.mp3',
+  '02': 'assets/audio/02.mp3',
+  '03': 'assets/audio/03.wav',
+  '04': 'assets/audio/04.wav',
+  '05': 'assets/audio/05.mp3',
+  '06': 'assets/audio/06.mp3',
   '07': 'assets/audio/07.mp3',
+  '08': 'assets/audio/08.mp3',
   '09': 'assets/audio/09.mp3',
+  '10': 'assets/audio/10.mp3',
+  '11': 'assets/audio/11.mp3',
   '12': 'assets/vera.wav',
+  '13': 'assets/audio/13.mp3',
   '14': 'assets/lev.wav',
-  '19': 'assets/audio/19.mp3'
+  '15': 'assets/audio/15.mp3',
+  '16': 'assets/audio/16.mp3',
+  '17': 'assets/audio/17.mp3',
+  '18': 'assets/audio/18.mp3',
+  '19': 'assets/audio/19.mp3',
+  '20': 'assets/audio/20.mp3',
+  '21': 'assets/audio/21.mp3',
+  '22': 'assets/audio/22.mp3'
 };
