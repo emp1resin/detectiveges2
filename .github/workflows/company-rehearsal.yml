@@ -1,0 +1,21 @@
+name: Rehearse four live company rooms
+on:
+  push:
+    branches:
+      - rehearsal/company-connections
+permissions:
+  contents: read
+jobs:
+  verify-live-company:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Play three rounds on the live service with 7, 8, 9 and 10 participants
+        env:
+          QUEST_SERVICE: https://detectiveges2-rooms.r-ahunzanof.workers.dev
+          QUEST_ORIGIN: https://emp1resin.github.io
+        run: node tests/live-company.mjs
