@@ -56,6 +56,39 @@ async function ownRecovery(p, expected) {
   return code;
 }
 
+async function durablePhoto(form) {
+  const status = form.locator('[data-photo-draft]');
+  try {
+    await status.filter({hasText: /Черновик сохранён|До (?:ответа|отправки) оставьте/}).waitFor();
+  } catch (error) {
+    const message = (await status.allTextContents())[0] || 'форма с фотографией отсутствует';
+    throw new Error('Состояние черновика — ' + message, {cause: error});
+  }
+  const message = await status.innerText();
+  assert.match(message, /Черновик сохранён/, 'На экране после выбора файла: ' + message);
+}
+
+async function savedJpeg(page) {
+  const data = await page.evaluate(() => new Promise((resolve, reject) => {
+    const open = indexedDB.open('perekat-photo-drafts');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction('photos', 'readonly');
+      const rows = tx.objectStore('photos').getAll();
+      tx.oncomplete = () => {
+        db.close();
+        const jpeg = rows.result.length === 1 && rows.result[0].jpeg;
+        if (!(jpeg instanceof ArrayBuffer)) return reject(Error('В свежем профиле нет одного черновика JPEG в виде байтов.'));
+        resolve(Array.from(new Uint8Array(jpeg)));
+      };
+      tx.onabort = () => { db.close(); reject(tx.error); };
+    };
+  }));
+  assert.ok(data.length > 2 && data[0] === 255 && data[1] === 216, 'Локальная копия содержит JPEG');
+  return Buffer.from(data);
+}
+
 async function run() {
   const home = new URL(process.argv[2] || process.env.QUEST_URL);
   assert.ok(home.protocol === 'https:' || (home.protocol === 'http:' && home.hostname === '127.0.0.1'));
@@ -172,7 +205,7 @@ async function run() {
     assert.equal((await receipt.json()).room.me.notes.filter(n => n.text === interrupted).length, 1);
     console.log('При потере связи игрок увидел локальный статус. После подключения отправилась одна запись.');
 
-    step = 'выбор фото во время обновления комнаты';
+    step = 'сохранение JPEG на устройстве сразу после выбора файла';
     await tab(replacement, 'board');
     await button(replacement, 'upload').click();
     const upload = form(replacement, 'upload');
@@ -184,9 +217,11 @@ async function run() {
     });
     const file = {name: 'frame.png', mimeType: 'image/png', buffer: Buffer.from(photo, 'base64')};
     await upload.locator('input[type="file"]').setInputFiles(file);
-    await upload.locator('[data-photo-draft]').filter({hasText: /Черновик сохранён/}).waitFor();
+    await durablePhoto(upload);
+    const firstBytes = await savedJpeg(replacement);
     await upload.locator('[name="caption"]').fill('Метка возле стола');
     await replacement.locator('h1').click();
+    step = 'снимок и подпись после хода другого игрока';
     const otherUpdated = replacement.waitForResponse(r => r.request().method() === 'GET' &&
       new URL(r.url()).searchParams.has('since') && r.status() === 200, {timeout});
     await note(h, 'Два одинаковых показания счётчика стоит сверить.');
@@ -195,6 +230,7 @@ async function run() {
     await upload.locator('[data-photo-draft]').filter({hasText: /frame\.png/}).waitFor();
     assert.equal(await upload.locator('[name="caption"]').inputValue(), 'Метка возле стола');
     const photoPath = url => url.pathname.endsWith('/api/rooms/' + code + '/photo');
+    step = 'обрыв передачи JPEG';
     let firstUploadId;
     const interruptPhoto = route => {
       firstUploadId = route.request().headers()['x-action-id'];
@@ -205,14 +241,26 @@ async function run() {
     await upload.getByText(/Снимок остался на устройстве/).waitFor();
     assert.ok(firstUploadId);
     await replacement.unroute(photoPath, interruptPhoto);
+    step = 'загрузка сохранённого черновика после перезапуска';
     await replacement.reload({waitUntil:'domcontentloaded'});
-    await upload.locator('[data-photo-draft]').filter({hasText: /Черновик сохранён/}).waitFor();
+    await durablePhoto(upload);
     assert.equal(await upload.locator('[name="caption"]').inputValue(), 'Метка возле стола');
-    const [sentPhoto, uploaded] = await Promise.all([
+    assert.ok(await upload.locator('[name="caption"]').evaluate(input => input.readOnly));
+    step = 'повторная отправка того же JPEG';
+    const [sentPhoto, photoFromRoom, uploaded] = await Promise.all([
       replacement.waitForRequest(r => r.method() === 'POST' && photoPath(new URL(r.url()))),
+      replacement.waitForResponse(r => r.request().method() === 'GET' && /\/photo\/p[a-f0-9]{24}$/.test(new URL(r.url()).pathname)),
       send(replacement, '/photo', () => submit(upload))
     ]);
     assert.equal(sentPhoto.headers()['x-action-id'], firstUploadId);
+    assert.ok(photoFromRoom.ok() && new URL(photoFromRoom.url()).pathname.endsWith('/' + uploaded.photoId));
+    await replacement.waitForFunction(() => {
+      const img = document.querySelector('#uploaded-image');
+      return img?.complete && img.naturalWidth === 3 && img.naturalHeight === 3;
+    });
+    const displayed = await replacement.locator('#uploaded-image').evaluate(async img =>
+      Array.from(new Uint8Array(await (await fetch(img.currentSrc)).arrayBuffer())));
+    assert.ok(firstBytes.equals(Buffer.from(displayed)), 'Досье показывает те же байты JPEG, которые пережили перезапуск');
     assert.equal(uploaded.room.docs[uploaded.photoId].title, 'Метка возле стола');
     console.log('После чужого хода, ошибки отправки и перезапуска фото дошло с прежней подписью и тем же номером отправки.');
     await tab(replacement, 'main');

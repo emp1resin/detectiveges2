@@ -422,11 +422,19 @@ function photoDatabase(){
 function photoKey(){return storagePrefix+code+':'+room.me.id;}
 async function photoRecord(method,key,value){
   const db=await photoDatabase();
+  // Private WebKit can persist the JPEG bytes even when IndexedDB rejects a Blob.
+  const record=method==='put'?{name:value.name,requestId:value.requestId,
+    pendingCaption:value.pendingCaption,jpeg:await value.blob.arrayBuffer()}:null;
   return new Promise((resolve,reject)=>{
     const tx=db.transaction('photos',method==='get'?'readonly':'readwrite');
     const saved=tx.objectStore('photos');
-    const req=method==='get'?saved.get(key):method==='put'?saved.put(value,key):saved.delete(key);
-    tx.oncomplete=()=>resolve(req.result);
+    const req=method==='get'?saved.get(key):method==='put'?saved.put(record,key):saved.delete(key);
+    tx.oncomplete=()=>{
+      const item=req.result;
+      if(method==='get'&&item?.jpeg){
+        const {jpeg,...meta}=item;resolve({...meta,blob:new Blob([jpeg],{type:'image/jpeg'})});
+      }else resolve(item); // Includes drafts saved on an earlier version with a Blob.
+    };
     tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);
   });
 }
