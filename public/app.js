@@ -32,7 +32,7 @@ function roomsUrl(s=''){return '/api/rooms/'+code+s;}
 function invite(){const u=new URL(location.pathname,inviteOrigin);u.searchParams.set('room',code);return u.href;}
 async function req(path,options={}){
   const headers=new Headers(options.headers||{});if(token)headers.set('Authorization','Bearer '+token);
-  let response;try{response=await apiFetch(path,{...options,headers,cache:'no-store'});}catch(cause){if(options.signal?.aborted)throw cause;const e=new Error(cause.roomMessage||'Нет связи с комнатой. Черновик сохранён на этом устройстве.');e.net=true;throw e;}
+  let response;try{response=await apiFetch(path,{...options,headers,cache:'no-store'});}catch(cause){if(options.signal?.aborted)throw cause;const e=new Error(cause.roomMessage||'Нет связи с комнатой. Проверьте подключение и повторите.');e.net=true;throw e;}
   if(response.status===204)return null;
   let v;try{v=await response.json();}catch{throw new Error('Вместо комнаты получена страница входа или ответ сети. Откройте ссылку заново.');}
   if(!response.ok){const e=new Error(v.error||'Комната не приняла запрос.');e.status=response.status;throw e;}return v;
@@ -165,6 +165,10 @@ function teamList(){
   const others=room.players.filter(p=>p.id!==room.me.id);
   return '<details data-fold="team"><summary>Кто в редакции</summary><ul class="roster">'+others.map(p=>'<li><span><strong>'+escape(p.name)+'</strong><br>'+escape(p.role.job)+'</span><small>'+(p.bot?'учебный коллега':!p.active?'на паузе':'')+'</small></li>').join('')+'</ul></details>';
 }
+function handedOver(jobs){
+  return jobs.map(t=>'<article class="record stack">'+(t.ownerName?'<h3>'+escape(t.ownerName)+'</h3>':'')+'<p class="meta">'+escape(t.zone)+'</p>'+paragraphs(t.prompt)+
+    (t.onSite||t.alternative?'<details><summary>Как провести сверку</summary>'+paragraphs(t.onSite)+paragraphs(t.alternative)+'</details>':'')+'</article>').join('');
+}
 function task(){
   const m=room.me,job=m.task,docs=Object.keys(room.docs);
   if(!m.active)return heading(stage(),'Вы на паузе','Коллеги продолжают расследование. После возвращения откроется текущий ход.')+button('Вернуться в партию','back','primary');
@@ -176,10 +180,12 @@ function task(){
   const place='<p class="location"><span>Где</span> '+escape(job.zone)+'</p>';
   const site=job.onSite?paragraphs(job.onSite):'';
   const fallback=job.alternative||'Сядьте рядом с коллегой и откройте материалы на двух экранах. Прочитайте друг другу по одной детали, затем проверьте, о каком моменте говорит каждый.';
+  const companion=partner?'<p class="partner"><span>С кем</span> '+escape(partner)+'</p>':'';
+  const materials=refs.length?'<div class="stack compact"><h3>Материалы к поручению</h3>'+sourceButtons(refs)+'</div>':'';
   const location=room.mode==='duo'?
-    (partner?'<p class="partner"><span>С кем</span> '+escape(partner)+'</p>':'')+'<details data-fold="location"><summary>Если вы в ГЭС‑2</summary>'+place+site+'</details><p class="home-task">'+escape(fallback)+'</p>':
-    place+site+'<details data-fold="location"><summary>Если место закрыто или занято</summary>'+paragraphs(fallback)+'</details>';
-  const extra=m.takeover.length?'<div class="takeover"><h3>Коллега передал поручение</h3>'+m.takeover.map(t=>'<p class="meta">'+escape(t.zone)+'</p>'+paragraphs(t.prompt)+(t.alternative?'<details><summary>Если место недоступно</summary>'+paragraphs(t.alternative)+'</details>':'')).join('')+'</div>':'';
+    companion+materials+'<details data-fold="at-home"><summary>Как проверить вдвоём дома</summary>'+paragraphs(fallback)+'</details><details data-fold="location"><summary>Если вы в ГЭС‑2</summary>'+place+site+'</details>':
+    place+site+materials+'<details data-fold="location"><summary>Если место закрыто или занято</summary>'+paragraphs(fallback)+'</details>';
+  const extra=m.takeover.length?'<section class="takeover"><h2>Поручение коллеги</h2>'+handedOver(m.takeover)+'</section>':'';
   const written=own.length?'<article class="record stack"><p class="meta">Ваша последняя запись</p><p>'+escape(own[0].text)+'</p></article>':'';
   const logForm='<form class="form" data-form="note" data-persist>'+refSelect(docs,refs[0]||'collage')+area('Что вы заметили или хотите проверить?','text')+submit('Сохранить у себя',own.length?'secondary':'primary')+'</form>';
   const peers=room.players.filter(p=>!p.bot&&p.active&&p.id!==m.id);
@@ -196,23 +202,42 @@ function task(){
   return progressLine()+heading('Раунд '+room.round+' из 3 · '+m.role.name,roundTitles[room.round-1])+
     (room.answer?'<details class="archive-answer" data-fold="last-answer" open><summary>Ответ на вопрос совета</summary>'+paragraphs(room.answer)+'</details>':'')+
     (recentVoices.length?'<details class="archive-answer" data-fold="round-voices"><summary>Записи к этому ходу</summary>'+voiceRows(recentVoices)+'</details>':'')+
-    '<div class="task-layout">'+panel(prompt+location+(refs.length?'<div class="stack compact"><h3>Материалы к поручению</h3>'+sourceButtons(refs)+'</div>':'')+extra,'lead-panel assignment')+notePanel+exchange+'</div>';
+    '<div class="task-layout">'+panel(prompt+location+extra,'lead-panel assignment')+notePanel+exchange+'</div>';
 }
 function dossier(){
-  const q=query.trim().toLocaleLowerCase('ru').replace(/ё/g,'е');
-  const found=Object.keys(room.docs).filter(id=>!q||[titleOf(id),room.docs[id].body].join(' ').toLocaleLowerCase('ru').replace(/ё/g,'е').includes(q));
+  const normalize=s=>String(s||'').toLocaleLowerCase('ru').replace(/ё/g,'е');
+  const q=normalize(query.trim()),cues=room.voices||[];
+  const matches=(...parts)=>parts.some(s=>normalize(s).includes(q));
+  const found=Object.keys(room.docs).filter(id=>{
+    const d=room.docs[id];
+    return !q||matches(d.title,d.kind,d.stamp,d.body,...cues.filter(v=>v.doc===id).flatMap(v=>[v.actor,v.title,v.line]));
+  });
   const m=room.me, editing=room.phase!=='done'&&m.active;
   const notes=m.notes.map(n=>'<article class="record stack"><p class="meta">Раунд '+n.round+'</p>'+paragraphs(n.text)+sourceButtons(n.refs)+(editing?button('Поделиться записью','note-share','quiet',n.id):'')+'</article>').join('');
   const history=room.history.map(h=>'<article class="record stack"><h3>Совет '+h.round+'</h3>'+paragraphs(h.question)+'<p class="meta">Ответ архива</p>'+paragraphs(h.answer)+'</article>').join('');
   let failed=[];try{failed=JSON.parse(store('unsent:'+code+':'+token)||'[]');}catch{}
   const unsent=failed.length?'<details data-fold="unsent" open><summary>Остались на этом устройстве ('+failed.length+')</summary>'+failed.map(n=>'<article class="record stack">'+paragraphs(n.text||(n.note?m.notes.find(item=>item.id===n.note)?.text:'')||'Передача материала')+sourceButtons(n.refs||[])+'<p class="meta">'+escape(n.error)+'</p></article>').join('')+'</details>':'';
-  const voices=(room.voices||[]).filter(v=>!v.doc&&!['01','02'].includes(v.id));
-  const recordings=Object.keys(room.docs).filter(id=>room.docs[id].audio||(room.voices||[]).some(v=>v.doc===id));
+  const voices=cues.filter(v=>!v.doc&&!['01','02'].includes(v.id));
+  const recordings=Object.keys(room.docs).filter(id=>room.docs[id].audio||cues.some(v=>v.doc===id));
+  const personalFiles='<div class="file-index"><details data-fold="voices"><summary>Голоса и расшифровки</summary>'+button('Открыть вводную и сообщение Егора','brief','quiet')+sourceButtons(recordings)+voiceRows(voices)+'</details>'+
+    '<details data-fold="inbox"><summary>Входящие ('+m.inbox.length+')</summary>'+messages(m.inbox)+'</details>'+
+    '<details data-fold="my-notes"><summary>Мои записи ('+m.notes.length+')</summary>'+(notes||'<p class="meta">Первую запись можно сделать в разделе «Мой ход».</p>')+'</details>'+unsent+'</div>';
+  let related='';
+  if(q){
+    for(const [label,items] of [['Мои записи',m.notes],['Входящие',m.inbox],['Записи на доске',room.boardNotes]]){
+      const hits=items.filter(n=>matches(n.text,n.from?who(n.from):m.name,...(n.refs||[]).map(titleOf)));
+      if(hits.length)related+='<section class="stack"><h3>'+label+'</h3>'+messages(hits.map(n=>({...n,from:n.from||m.id})))+'</section>';
+    }
+    const replies=room.history.filter(h=>matches(h.question,h.answer));
+    if(replies.length)related+='<section class="stack"><h3>Вопросы советов</h3>'+replies.map(h=>'<article class="record">'+paragraphs(h.question)+paragraphs(h.answer)+'</article>').join('')+'</section>';
+    const clips=voices.filter(v=>matches(v.actor,v.title,v.line));
+    if(clips.length)related+='<section class="stack"><h3>Голоса и расшифровки</h3>'+voiceRows(clips)+'</section>';
+    if(room.intro&&matches(room.intro.narrator,room.intro.egor))related+=button('Открыть вводную и сообщение Егора','brief','quiet');
+  }
   return heading('Архив дела','Досье','Здесь можно снова открыть улику, поднять свою запись или найти, что прислал коллега.')+
-    '<div class="spread"><section class="stack archive-catalog"><div class="between"><h2>Все доступные улики</h2>'+(editing?button('Добавить фото','upload','secondary'):'')+'</div><form class="search-bar" data-form="search">'+input('Поиск по тексту и именам','q','type="search" value="'+escape(query)+'"')+submit('Найти','secondary')+'</form>'+sourceButtons(found)+(found.length?'':'<p>Совпадений нет.</p>')+'</section>'+
-    panel('<h2>Общая доска</h2><p class="meta">Эти источники видит вся редакция. Их можно приложить к общему вопросу или вердикту.</p>'+sourceButtons(room.board)+(room.boardNotes.length?'<details data-fold="shared"><summary>Записи на доске ('+room.boardNotes.length+')</summary>'+messages(room.boardNotes)+'</details>':'')+
-    '<details data-fold="inbox"><summary>Входящие ('+m.inbox.length+')</summary>'+messages(m.inbox)+'</details><details data-fold="my-notes"><summary>Мои записи ('+m.notes.length+')</summary>'+(notes||'<p class="meta">Первую запись можно сделать в разделе «Мой ход».</p>')+'</details>'+unsent+(history?'<details data-fold="history"><summary>Вопросы прошлых советов</summary>'+history+'</details>':'')+ 
-    '<details data-fold="voices"><summary>Голоса и расшифровки</summary>'+button('Открыть вводную и сообщение Егора','brief','quiet')+sourceButtons(recordings)+voiceRows(voices)+'</details>','sidebar')+'</div>';
+    '<div class="spread"><section class="stack archive-catalog"><div class="between"><h2>Все доступные улики</h2>'+(editing?button('Добавить фото','upload','secondary'):'')+'</div><form class="search-bar" data-form="search">'+input('Поиск по тексту и именам','q','type="search" value="'+escape(query)+'"')+submit('Найти','secondary')+'</form>'+
+    (q?button('Сбросить поиск','search-clear','quiet'):personalFiles)+sourceButtons(found)+related+(q&&!found.length&&!related?'<p>Совпадений нет.</p>':'')+'</section>'+
+    panel('<h2>Общая доска</h2><p class="meta">Эти источники видит вся редакция. Их можно приложить к общему вопросу или вердикту.</p>'+sourceButtons(room.board)+(room.boardNotes.length?'<details data-fold="shared"><summary>Записи на доске ('+room.boardNotes.length+')</summary>'+messages(room.boardNotes)+'</details>':'')+(history?'<details data-fold="history"><summary>Вопросы прошлых советов</summary>'+history+'</details>':''),'sidebar')+'</div>';
 }
 function recoveryDetails(){
   return '<details data-fold="recovery"><summary>Личный код для смены устройства</summary><p>Запишите этот код. На другом устройстве откройте приглашение, выберите «Вернуть свою роль» и введите его вместе с кодом комнаты.</p><p class="roomcode">'+escape(room.me.recovery)+'</p><p class="meta">По этому коду можно открыть ваше личное досье. Храните его у себя.</p></details>';
@@ -271,6 +296,7 @@ function council(){
   const instructions=final?'Назовите человека, за которого готовы поручиться, или напишите, что доказательств пока мало. Один из вас составит протокол, остальные сверят его со своими материалами.':'Прочитайте друг другу по одной находке. Выберите один общий вопрос архиву. Его может записать любой участник.';
   let content=(!final?progressLine():'')+heading(final?'После третьего раунда':'После раунда '+room.round,final?'Вердикт редакции':'Общий совет',instructions);
   if(!room.me.active)return content+panel('<p>Вы на паузе. Вернитесь, чтобы участвовать в обсуждении.</p>'+button('Вернуться в партию','back','primary'));
+  if(final&&room.me.takeover.length)content+='<details class="fold" data-fold="handed-over"><summary>Поручения, которые вам передали</summary>'+handedOver(room.me.takeover)+'</details>';
   if(room.attempts)content+='<p class="status">Предыдущая формулировка вернулась на обсуждение. У вас ещё одна попытка договориться.</p>';
   const approval=room.voters===2?'Для отправки нужны оба подтверждения.':'Для отправки нужно больше половины голосов активных участников.';
   if(canDraft){
@@ -405,8 +431,8 @@ async function photoRecord(method,key,value){
   });
 }
 function photoDraftMessage(){
-  if(photoDraft.pendingCaption!==undefined)return 'Отправляемый снимок — '+photoDraft.name+'. Повторная отправка проверит эту же фотографию с прежней подписью.';
-  return 'Выбрано: '+photoDraft.name+'. '+(photoDraft.stored?'Черновик сохранён на этом устройстве.':'До отправки оставьте эту вкладку открытой.');
+  const saved=photoDraft.stored?'Черновик сохранён на этом устройстве.':'До ответа оставьте эту вкладку открытой.';
+  return photoDraft.name+'. '+saved+(photoDraft.pendingCaption!==undefined?' Комната ещё не подтвердила приём. При повторной отправке подпись сохранится.':'');
 }
 function reflectPhoto(){
   const form=app.querySelector('[data-form="upload"]');
@@ -568,6 +594,7 @@ app.addEventListener('click',async e=>{
   }
   if(k==='renew-return'){store('return:'+code,null);returnRequest=null;homeError='';draw();return;}
   if(k==='resume'){location.href=location.pathname+'?room='+encodeURIComponent(v);return;}
+  if(k==='search-clear'){query='';draw();return;}
   if(k==='tab'){tab=v;changeView(null);return;}
   if(['doc','share','ask','upload','brief','cover-confirm','fast-confirm'].includes(k)){changeView(k,v);return;}
   if(k==='note-share'){const n=room.me.notes.find(x=>x.id===v);if(n)changeView('share',n.refs[0],{note:v});return;}

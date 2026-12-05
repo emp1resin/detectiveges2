@@ -114,7 +114,9 @@ legend { padding: 0 .2rem .25rem 0; }
 .assignment > p:not(.kicker):first-of-type { font: 400 clamp(1.12rem, 1.8vw, 1.35rem)/1.46 var(--serif); }
 .location, .partner { display: flex; align-items: baseline; gap: .6rem; }
 .location span, .partner span { color: var(--muted); font-size: .83rem; }
-.home-task { color: var(--muted); }
+.file-index { border-block: 1px solid var(--line); }
+.file-index > details + details { border-top: 1px solid var(--line); }
+.file-index > details[open] { padding-bottom: .65rem; }
 .source { position: relative; display: grid; grid-template-columns: minmax(0,1fr) 1.2rem; grid-template-areas: "title arrow" "kind arrow"; gap: .12rem .45rem; width: 100%; text-align: left; padding: .58rem .45rem; min-height: 3.05rem; background: transparent; color: var(--ink); border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
 .source-name { grid-area: title; font-weight: 625; }
 .source-kind { grid-area: kind; font-size: .77rem; }

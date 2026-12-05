@@ -235,14 +235,14 @@ async function checkImage(p, response) {
 async function openPhoto(a, photo) {
   await tab(a.page, 'board');
   const response = await exchange(a.page, 'GET', roomPath(a) + '/photo/' + photo.id,
-    () => action(a.page, 'doc', photo.id).first().click());
+    () => action(a.page.locator('.archive-catalog > .sources'), 'doc', photo.id).click());
   assert.equal(await checkImage(a.page, response), photo.hash);
 }
 async function share(a, peer, photo) {
   const p = a.page;
   await tab(p, 'board');
   if (photo) {
-    await action(p, 'doc', a.photo.id).first().click();
+    await action(p.locator('.archive-catalog > .sources'), 'doc', a.photo.id).click();
     await action(p, 'share').click();
   } else {
     const ownNotes = p.locator('details').filter({has: p.locator('summary').filter({hasText: 'Мои записи'})});
@@ -301,7 +301,7 @@ async function listen(a, doc, file, seconds, phrase) {
   const voices = p.locator('details[data-fold="voices"]');
   if (!(await voices.evaluate(el => el.open))) await voices.locator('summary').click();
   await action(voices, 'doc', doc).click();
-  const audio = p.locator('#app audio');
+  const audio = p.locator('#app audio[src$="/' + file + '"]');
   const media = await audio.evaluate(async el => {
     const response = await fetch(el.src, {cache: 'no-store'});
     const bytes = await response.arrayBuffer();
@@ -326,11 +326,11 @@ async function listen(a, doc, file, seconds, phrase) {
     }
   });
   if (needsTap) await audio.click({position: {x: 4, y: 3}});
-  await p.waitForFunction(() => {
-    const sound = document.querySelector('#app audio');
+  await p.waitForFunction(file => {
+    const sound = document.querySelector('#app audio[src$="/' + file + '"]');
     if (sound?.dataset.playError) throw Error(sound.dataset.playError);
     return sound && !sound.paused && sound.currentTime > 0.12;
-  });
+  }, file);
   assert.ok(Math.abs((await audio.evaluate(el => el.duration)) - seconds) < 0.15);
   await tab(p, 'main');
 }
@@ -377,6 +377,11 @@ async function runCase(engine, root, site, playwright) {
       await tab(a.page, 'board');
       const dossier = await a.page.locator('#app').textContent();
       assert.ok(dossier.includes(peer.shareText) && !dossier.includes(peer.privateText));
+      const search = form(a.page, 'search');
+      await search.locator('[name="q"]').fill(peer.shareText);
+      await submit(search);
+      await a.page.locator('.archive-catalog .record').getByText(peer.shareText, {exact: true}).first().waitFor();
+      await action(a.page, 'search-clear').click();
       await tab(a.page, 'main');
     }
 
