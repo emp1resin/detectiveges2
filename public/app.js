@@ -19,6 +19,25 @@ const list=vals=>'<ul class="list">'+vals.map(x=>'<li>'+x+'</li>').join('')+'</u
 let room=null,code=(args.get('room')||quickCode).trim().toUpperCase(),token=code?store('access:'+code):'',homeScreen=quickCode?'quick':code?'join':'home',tab='main',view=null,pending=false,query='',inviteOrigin=location.origin,homeError='',noteMsg='',editDraft=false,clarify='',lastPoll=0,offline=false,syncBusy=false,needPaint=false;
 const cachePhoto=new Map();let noticeTimer,pollController,paintedScreen='',photoDraft=null,photoOwner='',photoDB,photoPreparation;
 let viewTrail=[],legacyDrafts=Boolean(code&&token),returnRequest=null;
+const requestProgress=document.querySelector('#request-progress');
+let pendingTab='',progressTimer,lockedButtons=[];
+function beginRequest(){
+  pending=true;
+  app.setAttribute('aria-busy','true');
+  lockedButtons=Array.from(app.querySelectorAll('button:enabled:not([data-act="tab"])'));
+  for(const control of lockedButtons)control.disabled=true;
+  requestProgress.textContent='Ждём ответа комнаты…';
+  progressTimer=setTimeout(()=>{requestProgress.hidden=false;},400);
+}
+function endRequest(){
+  pending=false;
+  clearTimeout(progressTimer);requestProgress.hidden=true;
+  app.removeAttribute('aria-busy');
+  for(const control of lockedButtons)if(control.isConnected)control.disabled=false;
+  lockedButtons=[];
+  const next=pendingTab;pendingTab='';
+  if(next&&room&&room.phase!=='lobby'){tab=next;changeView(null);}
+}
 function notify(s){toast.textContent=s;toast.className='notice';clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>{toast.textContent='';toast.className='';},4400);}
 const person=id=>room?.players.find(p=>p.id===id);
 const who=id=>id==='archive'?'Архив редакции':person(id)?.name||'Редакция';
@@ -129,7 +148,8 @@ function sourceButtons(ids){
   return '<div class="sources">'+ids.filter(id=>room.docs[id]).map(id=>{
     const d=room.docs[id];
     const sound=d.audio||(room.voices||[]).some(v=>v.doc===id&&globalThis.questVoices?.[v.id]);
-    return '<button type="button" class="source" data-act="doc" data-val="'+escape(id)+'"><span class="source-name">'+escape(d.title)+'</span><span class="source-kind">'+escape(d.kind)+(sound?' · можно послушать':'')+'</span><span class="source-arrow" aria-hidden="true">↗</span></button>';
+    const kind=d.kind+(sound?' · можно послушать':'');
+    return '<button type="button" class="source" data-act="doc" data-val="'+escape(id)+'" aria-label="'+escape(d.title+' · '+kind)+'"><span class="source-name">'+escape(d.title)+'</span><span class="source-kind">'+escape(kind)+'</span><span class="source-arrow" aria-hidden="true">↗</span></button>';
   }).join('')+'</div>';
 }
 function refSelect(ids,def){return '<label class="field">Материал<select name="ref">'+ids.filter(id=>room.docs[id]).map(id=>'<option value="'+escape(id)+'" '+(id===def?'selected':'')+'>'+escape(titleOf(id))+'</option>').join('')+'</select></label>';}
@@ -601,8 +621,8 @@ function formError(form,message){
 }
 app.addEventListener('submit',async e=>{
   const f=e.target.closest('form[data-form]');if(!f)return;e.preventDefault();if(pending)return;
-  const data=new FormData(f),values=Object.fromEntries(data),mode=f.dataset.form,key=keyForm(f),sender=e.submitter;
-  pending=true;if(sender)sender.disabled=true;f.setAttribute('aria-busy','true');
+  const data=new FormData(f),values=Object.fromEntries(data),mode=f.dataset.form,key=keyForm(f);
+  beginRequest();f.setAttribute('aria-busy','true');
   try{
     if(['quick','create','join','restore'].includes(mode))await admit(mode,values);
     if(mode==='return')await requestReturn(values);
@@ -667,7 +687,7 @@ app.addEventListener('submit',async e=>{
     const message=mode==='upload'&&photoDraft&&err.net?err.message+' Снимок остался на устройстве. Повторите отправку, когда появится связь.':err.message;
     formError(f,message);
     if(err.status===409&&room)needPaint=true;
-  }finally{pending=false;f.removeAttribute('aria-busy');if(sender)sender.disabled=false;}
+  }finally{f.removeAttribute('aria-busy');endRequest();}
 });
 app.addEventListener('play',e=>{
   if(!(e.target instanceof HTMLAudioElement))return;
@@ -677,8 +697,14 @@ app.addEventListener('change',e=>{
   if(e.target.name==='other'&&e.target.form?.dataset.form==='compare')refreshComparison(e.target.form);
 });
 app.addEventListener('click',async e=>{
-  const el=e.target.closest('[data-act]');if(!el||pending)return;
+  const el=e.target.closest('[data-act]');if(!el)return;
   const k=el.dataset.act,v=el.dataset.val||'';
+  if(pending){
+    if(k==='tab'){
+      pendingTab=v;requestProgress.textContent='Открываем «'+el.textContent.trim()+'» после сохранения…';requestProgress.hidden=false;
+    }
+    return;
+  }
   if(k==='home'){
     room=null;token='';code='';homeScreen='home';homeError='';view=null;viewTrail=[];returnRequest=null;
     history.replaceState(null,'',location.pathname);draw();scrollTo(0,0);return;
@@ -710,7 +736,7 @@ app.addEventListener('click',async e=>{
     catch{const link=app.querySelector('[data-link]');link.focus();link.select();notify('Ссылка выделена. Её можно скопировать.');}
     return;
   }
-  pending=true;el.disabled=true;const before=room.phase;
+  beginRequest();const before=room.phase;
   try{
     if(k==='discard-photo'){await photoPreparation;await clearPhotoDraft();draw();return;}
     if(['start','intro','ready','away','back','goal','cover','fastTrack'].includes(k)){
@@ -724,7 +750,7 @@ app.addEventListener('click',async e=>{
     noteMsg='';view=null;viewTrail=[];
     if(k==='intro'||before!==room.phase||k==='start'){tab='main';scrollTo(0,0);}
     draw();
-  }catch(err){notify(err.message);if(err.status===409)needPaint=true;}finally{pending=false;el.disabled=false;}
+  }catch(err){notify(err.message);if(err.status===409)needPaint=true;}finally{endRequest();}
 });
 apiFetch('/api/connect',{cache:'no-store'}).then(r=>r.json()).then(v=>{if(v.origin)inviteOrigin=v.origin;if(room?.phase==='lobby')draw();}).catch(()=>{});
 if(code&&!token){const saved=savedReturn(code);if(saved?.pairing){returnRequest=saved;homeScreen='return';}}

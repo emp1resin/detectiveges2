@@ -28,12 +28,31 @@ async function openFold(scope,text){
   if(!(await fold.evaluate(el=>el.open)))await title.click();
   return fold;
 }
+async function openDossierWhileSaving(page){
+  const endpoint='**/api/rooms/*/action';
+  let release;
+  const delay=new Promise(resolve=>{release=resolve;});
+  const holdIntro=async route=>{
+    if(route.request().method()==='POST'&&route.request().postDataJSON()?.type==='intro')await delay;
+    await route.fallback();
+  };
+  await page.route(endpoint,holdIntro);
+  try{
+    await click(page,'Открыть первое поручение');
+    await page.getByText('Ждём ответа комнаты…',{exact:true}).waitFor();
+    await click(page,'Досье');
+    await page.getByText('Открываем «Досье» после сохранения…',{exact:true}).waitFor();
+  }finally{
+    release();
+    await page.unroute(endpoint,holdIntro);
+  }
+  await page.getByRole('heading',{name:'Досье',exact:true}).waitFor();
+}
 async function run(){
-  const browsers=[];
+  const browsers=[],pages=[];
   try{
     const first=process.env.QA_CASE==='webkit-host'?'webkit':'chromium';
     const second=process.env.QA_GUEST_ENGINE||(first==='webkit'?'chromium':'webkit');
-    const pages=[];
     for(const engine of [first,second]){
       const browser=await playwright[engine].launch({executablePath:engine==='chromium'?process.env.QA_CHROMIUM:process.env.QA_WEBKIT});
       browsers.push(browser);
@@ -51,9 +70,9 @@ async function run(){
     for(const p of pages){
       await openFold(p,'Только вам · воспоминание и личное задание');
       await p.getByRole('heading',{name:'Ваша задача',exact:true}).waitFor();
-      await click(p,'Открыть первое поручение');
+      if(p===a)await openDossierWhileSaving(p);
+      else await click(p,'Открыть первое поручение');
     }
-    await click(a,'Досье');
     await source(a,'Пересылка перед выпуском').click();
     await click(a,'Показать снимки без подписи');
     await click(a,'Нижний снимок');
@@ -125,6 +144,9 @@ async function run(){
       await p.getByRole('heading',{name:'Кто стоял у монитора'}).waitFor();
     }
     console.log('Два мобильных профиля прошли публичные экраны по надписям. Просмотр без подписи, обмен и ответ коллеге, вложение совета, личный запрос, сохранение черновика и подписанная победа 10/10.');
+  }catch(error){
+    console.error('Открытые экраны:',await Promise.all(pages.map(p=>p.locator('main h1').allTextContents())));
+    throw error;
   }finally{await Promise.all(browsers.map(b=>b.close()));}
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});

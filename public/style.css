@@ -144,7 +144,7 @@ details > :where(p,ul,form,.record,.sources) + :where(p,ul,.sources,form) { marg
 .archive-answer { padding-block: .2rem .55rem; }
 .error { background: var(--pink); color: var(--red); border-left-color: var(--red); }
 .ready-state strong { display: block; }
-#toast.notice { position: fixed; z-index: 4; left: 50%; bottom: max(1.1rem,env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(calc(100vw - 2rem),34rem); background: var(--dark-green); color: white; border-radius: 3px; padding: .8rem 1rem; box-shadow: 0 4px 14px #0002; }
+#toast.notice, #request-progress { position: fixed; z-index: 4; left: 50%; bottom: max(1.1rem,env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(calc(100vw - 2rem),34rem); background: var(--dark-green); color: white; border-radius: 3px; padding: .8rem 1rem; box-shadow: 0 4px 14px #0002; pointer-events: none; }
 @media (min-width: 48rem) {
   .opening { grid-template-columns: minmax(0,1.08fr) minmax(0,.92fr); align-items: center; gap: clamp(2rem,5vw,4.5rem); }
   .spread, .task-layout { grid-template-columns: minmax(0,1.35fr) minmax(15rem,.85fr); }
@@ -158,7 +158,7 @@ details > :where(p,ul,form,.record,.sources) + :where(p,ul,.sources,form) { marg
   .tabs { position: fixed; z-index: 3; left: 0; right: 0; bottom: 0; gap: 0; padding-inline: max(.6rem,env(safe-area-inset-left)); padding-bottom: env(safe-area-inset-bottom); background: var(--paper); border: 0; border-top: 1px solid var(--strong-line); }
   .tab { border-bottom: 0; border-top: 3px solid transparent; }
   .tab.selected { border-top-color: var(--green); }
-  body:has(.tabs) #toast.notice { bottom: calc(3.7rem + env(safe-area-inset-bottom)); }
+  body:has(.tabs) :is(#toast.notice,#request-progress) { bottom: calc(3.7rem + env(safe-area-inset-bottom)); }
   .hero-art { max-width: 32rem; justify-self: center; }
 }
 @media (max-width: 22rem) {
