@@ -18,7 +18,7 @@ const EVIDENCE = {
 
 Нижний снимок. Ассистентка узнала режиссёра Веру Ланскую (48) и её монитор. У правого края — тёмный рукав. Лица за монитором не видно.
 
-Четвёртым в кадре был Егор Синицын (31). Когда его мать Аля погибла, ей было сорок три, ему восемнадцать.
+Во вчерашней съёмке участвовал и Егор Синицын (31), сын Али. Когда Аля погибла, ей было сорок три, Егору — восемнадцать.
 
 Фильм снова поставили в вечерний эфир. Перед повторным показом Вера хотела прочесть все десять фамилий. Вчера это снимали в студии «Переката». Сегодня редакция собралась в ГЭС‑2.`
   },
@@ -1388,7 +1388,7 @@ async function handle(request,store,serveStatic){
   try{
     const url=new URL(request.url),path=url.pathname,method=request.method;
     if(!path.startsWith('/api/'))return await serveStatic(request);
-    if(path==='/api/health')return json({ok:true,game:'perekat',version:'open-case-3'});
+    if(path==='/api/health')return json({ok:true,game:'perekat',version:'open-case-4'});
     if(path==='/api/connect'&&method==='GET')return json({origin:store.inviteOrigin?.(url)??url.origin});
     const origin=request.headers.get('origin');
     if(method==='POST'&&origin)check(origin===url.origin||store.allowsOrigin?.(origin),'Эта комната открыта на другом адресе.',403);
