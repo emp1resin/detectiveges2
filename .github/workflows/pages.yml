@@ -75,6 +75,11 @@ jobs:
           QUEST_URL: ${{ needs.publish.outputs.url }}play/
           EXPECTED_VOICES: '22'
         run: node tests/published-voices.cjs
+      - name: Solve the case together using the visible phone controls
+        env:
+          QA_CASE: ${{ matrix.entry }}
+          QUEST_URL: ${{ needs.publish.outputs.url }}play/
+        run: node tests/reader-journey.cjs
   verdict:
     needs: publish
     runs-on: ubuntu-latest

@@ -137,7 +137,7 @@ function subjectOfVerdict(input) {
     .replace(/\((?:распорядительница|сотрудница|руководительница|глава|монтажер|сын)[^()]*\)/gu, " ")
     .replace(/не по слухам[:,]?\s*/gu, "")
     .replace(/(не винов(?:ат[аы]?|н[аы]?)),\s*это /gu, "$1; это ")
-    .replace(/,\s*(?=(?:поэтому |значит[, ]|так что |наш вывод|мы обвиняем|на самом деле))/gu,"; ")
+    .replace(/,\s*(?=(?:поэтому |значит[, ]|так что |наш вывод|мы обвиняем|теперь (?:мы )?обвиняем|на самом деле))/gu,"; ")
     .replace(/,\s*(?:егор|лев|инга)\s+(?:видел|слышал|смотрел|сидел)[^.!?;]*/gu, "");
   if (/(?:он[ау]?|его|ее|их)\s+не обвиня[ею]|не обвиня(?:ем|ю)\s+(?:его|ее|их)/u.test(unquoted)
       && !/(?:но|зато|на самом деле|настоящ(?:ая|ий))\s/u.test(unquoted)) return leavesOpen(unquoted) ? "open" : "review";
@@ -163,7 +163,7 @@ function subjectOfVerdict(input) {
   return "review";
 }
 
-const takeTwo = /(?:втор(?:ой|ого|ом|ую|ая|ою|ым|ая)\s+(?:съемочн\p{L}+\s+)?(?:дубл|запис|полос|попытк|проход|съемк)|(?:дубл[еяью]?|дубль|полос[аеуы])\s*(?:№|номер|под номером|n)?\s*(?:2(?!\d)|два|втор\p{L}*)|(?<![\p{L}\d])2(?:\s*[- ]?\s*(?:й|м|го|ой|ом|ую))?\s+(?:дубл|полос)|(?:при|на|во время) повторн\p{L}* (?:съемк|запис|дубл)|(?:во время|на|в) повтор[ае]|19[:.]18(?!\d))/u;
+const takeTwo = /(?:втор(?:ой|ого|ом|ому|ую|ая|ою|ым)\s+(?:съемочн\p{L}+\s+)?(?:дубл|запис|полос|попытк|проход|съемк)|(?:дубл[еяью]?|дубль|полос[аеуы])\s*(?:№|номер|под номером|n)?\s*(?:2(?!\d)|два|втор\p{L}*)|(?<![\p{L}\d])2(?:\s*[- ]?\s*(?:й|м|го|ой|ом|ую))?\s+(?:дубл|полос)|(?:при|на|во время) повторн\p{L}* (?:съемк|запис|дубл)|(?:во время|на|в) повтор[ае]|19[:.]18(?!\d))/u;
 const takeOne = /(?:перв\p{L}*\s+(?:дубл|запис|полос|съемк)|(?:дубл[еяью]?|дубль|полос[аеуы])\s*(?:№|номер)?\s*(?:1(?!\d)|один|перв\p{L}*)|в первом\s+(?:за столом|сидел)|19:12(?!\d))/u;
 const markAlya = /(?<!\p{L})аля(?!\p{L})|(?:им(?:я|енем)|фамили[яей]) (?:али|мамы егора|матери егора)/u;
 const seats = /(?:за\s+(?:чтецким\s+)?стол(?:ом|а)|на (?:своих )?местах (?:для )?чтецов|на (?:обоих )?стульях|на скамье чтецов|мест[ао] чтецов|чтецк\p{L}*\s+мест)/u;
@@ -236,7 +236,7 @@ const transfer = /переве|перевод|перенес|перенос|пе
 const accountable = /подпис|подпись|распоря|переве|перенес|направ|перечисл|отдал|передал|решени\p{L}* (?:приняла |принадлежит )?(?:инг|ракитин)|по (?:ее )?(?:решению|указанию)/u;
 const falsePayment = /не (?:подпис|направ|перев[ео]|переда|оплат|перечисл|на лечени)|лечени\p{L}*\s+не (?:состоя|оплат)|себе в карман|(?:украла|присвоила|прикарманила|забрала себе)/u;
 const approves = /утверд|одобр|согласова|разреш|подпис|взяла.{0,12}ответствен|решила (?:убрать|сократи)|дала добро|согласилась (?:на|вырезать)|санкционир/u;
-const shortened = /сокращ|девят|девять|убра|исключ|неполн|вырез|без (?:десятой|имени|фамилии али)|урезан|усечен|вычерк/u;
+const shortened = /сокращ|девят|девять|убра|исключ|неполн|вырез|без (?:десятой|имени|фамилии али|али(?!\p{L}))|урезан|усечен|вычерк/u;
 const oldList = /титр|спис[ок]|списк|фамил|монтаж|фильм|имен/u;
 
 function motiveFacts(text) {
@@ -271,7 +271,7 @@ function assessFacts(report, subject) {
   const isSecond = c => takeTwo.test(c) || /(?:во втор(?:ом|ой)|второй\s*[-:=])/.test(c);
   const takeWrong = c => (takeOne.test(c) && markAlya.test(c) && !isSecond(c))
     || /(?:выбираем|совмещаем|берем|подходит|нужен)\s+(?:именно\s+)?перв\p{L}*\s+дубл/u.test(c)
-    || /не\s+(?:во\s+)?втор\p{L}*\s+дубл/u.test(c);
+    || /(?<!\p{L})не\s+(?:во\s+)?втор\p{L}*\s+дубл/u.test(c);
   const badTake = claims.some(takeWrong);
   const markDenial = /(?:не (?:было |видно |написано |читалось |появилась )?(?:надписи |имени )?[«"]?аля|надпис\p{L}*.{0,8}аля.{0,8}нет|нет (?:никакой )?(?:надписи|имени|слова) [«"]?аля)/u;
   const take = !badTake && !claims.some(c => markDenial.test(c))
@@ -304,17 +304,24 @@ function assessFacts(report, subject) {
     && (sit.test(c) || seats.test(c)) && !atDeskDenied.test(c) && !/(?:двое|оба) стояли|стояли за столом/u.test(c));
   const namesAttacker = claims.some(c => /(?:по общему плану|общий план|на общем плане).{0,55}(?:узна[лют]|видно лицо|четко видно,? (?:что|как) инг)/u.test(c)
     && names.inga.test(c) && !/не (?:узнать|видно|различ)/u.test(c));
+  const portraitView = /портретн\p{L}* (?:план|камер|полос|кадр)|(?<![\p{L}\d])у6(?![\p{L}\d])/u;
+  const wideView = /общ(?:ем|ий|его|ей|ая|ую) (?:план|камер|кадр)|(?<![\p{L}\d])у5(?![\p{L}\d])/u;
+  const wrongCameraForEvent = claims.some(c => portraitView.test(c) && !wideView.test(c)
+    && positiveAction.test(c) && !noAction.test(c) && !/не (?:видн|показыв|попал)/u.test(c));
+  const wrongCameraForFaces = claims.some(c => wideView.test(c) && !portraitView.test(c)
+    && includesPair(c) && /опозна|узна|различим\p{L}* лица|видны лица/u.test(c)
+    && !/не (?:опозна|узна|различ|видн)/u.test(c));
   const action = claims.some(c => positiveAction.test(c) && !noAction.test(c)
     && !/(?:смотрел|видел|наблюдал|написал|сказал),? (?:как|что)|мог(?:ла)? (?:столкнуть|толкнуть|сбросить)/u.test(c)
     && (thirdGuest.test(c) || names.inga.test(c)) && /вер[уыае]|режиссер|(?:^| )ее(?: |$)|столкнул(?:а)? вниз/u.test(c));
   const rejectsEvent = claims.some(c => noAction.test(c) &&
     (thirdGuest.test(c) || names.inga.test(c) || !(names.egor.test(c) || names.lev.test(c))));
-  const wide = action && twoSeated && !namesAttacker && !rejectsEvent;
+  const wide = action && twoSeated && !namesAttacker && !rejectsEvent && !wrongCameraForEvent;
 
   const falsePair = claims.some(c => takeTwo.test(c) && (seats.test(c) || sit.test(c))
     && names.inga.test(c) && (names.lev.test(c) || names.egor.test(c))
     && !/(?:не инг|вместо инги)/u.test(c));
-  const pair = !badTake && !falsePair && claims.some(c => {
+  const pair = !badTake && !falsePair && !wrongCameraForFaces && claims.some(c => {
     if (!includesPair(c) || atDeskDenied.test(c) || (takeOne.test(c) && !takeTwo.test(c))) return false;
     return (sit.test(c) || seats.test(c) || onCamera.test(c) || /чтец/.test(c))
       && (isSecond(c) || take);
@@ -332,6 +339,7 @@ function assessFacts(report, subject) {
     wide: refs.has("wide") && wide,
     portraits: refs.has("portraits") && pair,
     unparsedProof: proof.length >= 12 && !recognizedProof,
+    conflictingPosition: (subject==="egor"||subject==="lev") && wide && pair && take,
     differentAccuser: claims.some(c => {
       if (!positiveAction.test(c) || isReported(c) || proposedTheory.test(c) || /(?:будто|сначала|пересылк|подпис[ьи]|гипотез)/u.test(c)) return false;
       const actor = subjectOfVerdict(c);
@@ -351,9 +359,12 @@ const titles = {
 export function grade(report = {}) {
   const subject = subjectOfVerdict(report.who);
   const facts = assessFacts(report, subject);
-  if (subject === "review" || facts.differentAccuser || (subject !== "open" && facts.refs.size && facts.unparsedProof)) {
+  if (subject === "review" || facts.differentAccuser || facts.conflictingPosition || (subject !== "open" && facts.refs.size && facts.unparsedProof)) {
     let field = "who", question = "Каков ваш общий вывод? Назовите того, кого обвиняет команда, или напишите, что пока никого не обвиняете.";
-    if (facts.differentAccuser) {
+    if (facts.conflictingPosition) {
+      field = "proof";
+      question = "Сверьте два места в вашем тексте. Где, по вашей версии, находился человек, которого вы обвиняете, в момент падения?";
+    } else if (facts.differentAccuser) {
       field = "proof";
       question = "В выводе и в описании события названы разные люди. Какое утверждение команда готова подписать?";
     } else if (subject !== "review") {

@@ -237,10 +237,13 @@ function botReply(r,bot,to){
   to.inbox.unshift({id:randomHex(7),from:bot.id,text:body,refs:[id],round:r.round});
 }
 function deliver(r,p,b){
-  const refs=checkedRefs(r,p,b.refs);const note=p.notes.find(n=>n.id===b.note);
+  const note=b.note?p.notes.find(n=>n.id===b.note):null;
+  check(!b.note||note,'Этой записи уже нет в вашем досье.',409);
+  const refs=checkedRefs(r,p,note?note.refs:b.refs);
   const text=note?note.text:clip(b.text,700);
   check(refs.length||text,'Выберите материал или заметку.');
-  const item={id:randomHex(8),from:p.id,text,refs,round:r.round};
+  const sentRound=Math.max(1,Math.min(r.round,Number(b.round)||r.round));
+  const item={id:randomHex(8),from:p.id,text,refs,round:sentRound};
   if(b.to==='board'){
     publicDocs(r,refs);
     if(text)r.boardNotes.unshift(item);
@@ -248,24 +251,26 @@ function deliver(r,p,b){
   }else{
     const peer=active(r).find(v=>v.id===b.to&&v.id!==p.id);check(peer,'Выберите действующего коллегу.',409);
     peer.have=unique([...peer.have,...refs]);peer.inbox.unshift(item);
-    if(peer.bot&&r.phase==='round')botReply(r,peer,p);
+    if(peer.bot&&r.phase==='round'&&sentRound===r.round)botReply(r,peer,p);
   }
-  p.actions.push({kind:'share',to:b.to,refs,round:r.round});
+  p.actions.push({kind:'share',to:b.to,refs,round:sentRound});
+}
+function replySources(round,branch){
+  if(round===1){
+    if(branch==='family')return ['receipt'];
+    if(branch==='sound')return ['track'];
+    return ['sheetFront','receiptFold','audioClip'];
+  }
+  if(branch==='wide')return ['wide','levTape'];
+  if(branch==='portraits')return ['portraits','levTape'];
+  return ['wideEdge','sheet','levTape'];
 }
 function advance(r,branch,answer,question){
-  r.history.push({round:r.round,branch,question,answer});
-  if(r.round===1){
-    giveRound(r,2);
-    if(branch==='family'){publicDocs(r,['receipt']);r.cross=['track'];}
-    else if(branch==='sound'){publicDocs(r,['track']);r.cross=['receipt'];}
-    else {publicDocs(r,['sheetFront','receiptFold','audioClip']);r.cross=['receipt','track'];}
-  }else{
-    giveRound(r,3);
-    publicDocs(r,['levTape']);
-    if(branch==='wide'){publicDocs(r,['wide']);r.cross=['portraits'];}
-    else if(branch==='portraits'){publicDocs(r,['portraits']);r.cross=['wide'];}
-    else {publicDocs(r,['wideEdge','sheet']);r.cross=['wide','portraits'];}
-  }
+  const round=r.round, refs=replySources(round,branch);
+  r.history.push({round,branch,question,answer,refs});
+  giveRound(r,round+1);
+  publicDocs(r,refs);
+  r.cross=(round===1?['receipt','track']:['wide','portraits']).filter(id=>!refs.includes(id));
   r.answer=answer;record(r,'Архив ответил на запрос. Открыт раунд '+r.round+'.');
 }
 function newProposal(r,p,b){
@@ -376,7 +381,7 @@ export function summary(r,p){
   const docs={};for(const id of unique([...r.board,...p.have])){const data=evidence(r,id);if(data)docs[id]={...data,id};}
   const role=started?roleOf(p):null;
   const me={id:p.id,name:p.name,active:p.active,intro:p.intro,ready:p.ready,goalClaim:p.goalClaim,recovery:p.restore,
-    role:role?{name:role.name,age:role.age,job:role.job,intro:role.intro,secret:role.secret,goal:role.goal}:null,
+    role:role?{name:role.name,age:role.age,job:role.job,intro:role.intro,secret:role.secret,goal:role.goal,goalByCouncil:role.id==='raya'}:null,
     task:role?role.rounds[r.round-1]:null,have:p.have,notes:p.notes,inbox:p.inbox,takeover:p.takeover.filter(x=>x.round===r.round)};
   if(me.task){
     const peer=r.mode==='duo'?voters(r).find(other=>other.id!==p.id):null;
@@ -385,8 +390,9 @@ export function summary(r,p){
   }
   let draft=null;if(r.proposal){const d=r.proposal;draft={id:d.id,author:d.author,refs:d.refs,text:d.text,form:d.form??null,yes:Object.values(d.votes).filter(v=>v).length,voted:Object.keys(d.votes).length,mine:d.votes[p.id]??null};}
   let personal=null;if(isEnd)personal=r.players.map(v=>{const role=roleOf(v);const family=r.history[0]?.branch==='family';return {name:v.name,role:role.name,goal:role.goal,status:v.bot?'Учебный участник':role.id==='raya'?(family?'Достигнута · запрос совета':'Первым был другой запрос'):v.goalClaim?'Выполнено · самоотметка':'Выполнение не отмечено'};});
+  const history=r.history.map(h=>({...h,refs:(h.refs??replySources(h.round,h.branch)).filter(id=>r.board.includes(id))}));
   return {code:r.code,size:r.size,mode:r.mode,phase:r.phase,round:r.round,rev:r.version,host:r.host,me,players:people,
-    docs,board:r.board,boardNotes:r.boardNotes,news:r.news.slice(0,5),answer:r.answer,history:r.history,proposal:draft,attempts:r.attempts,
+    docs,board:r.board,boardNotes:r.boardNotes,news:r.news.slice(0,5),answer:r.answer,history,proposal:draft,attempts:r.attempts,
     voters:voters(r).length,canCover:started&&!isEnd&&r.host===p.id,cooperative:r.cooperative===true,
     schedule:schedule(r),voices:roomVoices(r,p),result:isEnd?r.result:null,debrief:isEnd?DEBRIEF:null,personal,intro:started?{narrator:INTRO,egor:EGOR}:null};
 }

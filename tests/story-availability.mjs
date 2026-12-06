@@ -18,6 +18,28 @@ const secondQuestions = [
 ];
 const originals = ['sheet', 'fund', 'receipt', 'track', 'wide', 'portraits', 'statement'];
 
+// An editor has only the sources returned to their phone. Test which of the
+// three guests those sources still allow at the monitor, without using the
+// verdict key, the other editor's phone, or the private room state.
+function possibleGuests(docs) {
+  const cast=[...docs.collage.body.matchAll(/(\p{Lu}\p{Ll}+ \p{Lu}\p{Ll}+) \((?:31|52|55)\)/gu)].map(match=>match[1]);
+  assert.equal(cast.length,3,'В открытой справке перечислены все трое гостей');
+  if(!docs.wide||!docs.portraits)return cast;
+  assert.match(docs.wide.body,/Двое гостей сидят за столом.*Третий гость рядом с Верой толкает её/u);
+  const marker=docs.wide.body.match(/на карточке у стола читается «([^»]+)»/iu)?.[1];
+  const counter=docs.wide.body.match(/на экране (\d{2}:\d{2})/u)?.[1];
+  assert.ok(marker&&counter,'С общего плана можно независимо списать время и надпись');
+  let takes=docs.portraits.exhibit.takes.filter(t=>t.time===counter);
+  if(docs.sheet){
+    const records=docs.sheet.body.split('\n').filter(line=>line.includes('Дубль')&&line.includes('Карточка'));
+    const matching=records.filter(line=>line.includes('«'+marker+'»')).map(line=>Number(line.match(/Дубль (\d+)/u)[1]));
+    assert.equal(matching.length,1,'В листе метка относится к одному дублю');
+    takes=takes.filter(t=>matching.includes(t.take));
+  }
+  assert.ok(takes.length);
+  return [...new Set(takes.flatMap(t=>cast.filter(name=>name!==t.left&&name!==t.right)))];
+}
+
 // First use a normal deal. Then move the two real identities to a specified
 // pair of dealt roles. All of the role-specific grants and all later unlocks
 // come from the game. This makes coverage independent of the random shuffle.
@@ -58,6 +80,8 @@ function finishRound(room, pair, round) {
     if (round === 1) {
       for (const id of originals) assert.equal(view.docs[id], undefined, player.role + ': ранний оригинал ' + id);
     }
+    if(round<3)assert.ok(possibleGuests(view.docs).length>1,'Ранняя роль сама не определяет виновника: '+player.role);
+    if(view.docs.receiptFold)assert.equal(view.docs.receiptFold.exhibit.middle,undefined);
     if (round === 2) {
       for (const id of ['wide', 'portraits', 'statement']) assert.equal(view.docs[id], undefined);
     }
@@ -74,6 +98,12 @@ function council(room, pair, question) {
   for (const p of pair) act(room, p, {type: 'vote', draft, yes: true});
   assert.equal(room.history.at(-1).branch, question.branch);
   if (question.release) assert.ok(room.board.includes(question.release));
+  for(const player of pair){
+    const view=summary(room,player), reply=view.history.at(-1);
+    assert.equal(reply.question,question.text);
+    assert.ok(reply.refs.length&&reply.refs.every(id=>view.docs[id]&&view.board.includes(id)));
+    if(question.release)assert.equal(reply.refs[0],question.release);
+  }
 }
 
 // Exercise the optional personal request on a copy. The main path reaches
@@ -130,6 +160,11 @@ for (const size of [7, 8, 9, 10]) {
             for (const id of [...originals, 'veraTape', 'levTape']) {
               assert.ok(view.board.includes(id) && view.docs[id], p.role + ': ' + id);
             }
+            assert.deepEqual(possibleGuests(view.docs),['Инга Ракитина']);
+            for(const omit of ['sheet','wide','portraits']){
+              const personalSources={...view.docs};delete personalSources[omit];
+              assert.ok(possibleGuests(personalSources).length>1,'Без '+omit+' место нельзя восстановить однозначно');
+            }
           }
           paths++;
         }
@@ -140,3 +175,4 @@ for (const size of [7, 8, 9, 10]) {
 assert.equal(combinations, 130);
 assert.equal(paths, 1560);
 console.log('Проверены 30 поручений и 1 560 путей к вердикту: 130 вариантов пары и 12 сочетаний запросов.');
+console.log('Из улик на телефонах восстановлены рассадка, надпись и время. Изъятие любого из трёх ключевых документов оставляет несколько возможных объяснений.');

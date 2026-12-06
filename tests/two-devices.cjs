@@ -407,7 +407,7 @@ async function runCase(engine, root, site, playwright) {
 
     step = 'советы и архив';
     await approve(actors, {text: solve ? 'Кто звучит на этой фонограмме?' : 'За что Егор получил деньги?'}, ['collage']);
-    await Promise.all(actors.map(a => a.page.getByRole('heading', {name: 'Проверка источников', exact: true}).waitFor()));
+    await Promise.all(actors.map(a => a.page.getByRole('heading', {name: 'Что подтверждает оригинал?', exact: true}).waitFor()));
     await action(g.page, 'ask').click();
     const request = form(g.page, 'ask');
     await request.locator('[name="text"]').fill('За что Егор получил деньги по расписке?');
@@ -416,7 +416,7 @@ async function runCase(engine, root, site, playwright) {
     await listen(g, 'veraTape', 'vera.wav', 5.0, 'Список тогда утвердила я');
     await finishRound(actors, ['Проверим, кто был виден у стола.', 'Есть разница между голосом и присутствием в кадре.']);
     await approve(actors, {text: solve ? 'Пришлите непрерывный общий план.' : 'Кто был за столом на полосах портретной камеры?'}, ['collage']);
-    await Promise.all(actors.map(a => a.page.getByRole('heading', {name: 'Реконструкция', exact: true}).waitFor()));
+    await Promise.all(actors.map(a => a.page.getByRole('heading', {name: 'Кто где был?', exact: true}).waitFor()));
     await listen(h, 'levTape', 'lev.wav', 5.9, 'Я смонтировал титры');
     await finishRound(actors, ['Сравним две полосы с полным листом съёмки.', 'Отметка времени встречается в обоих дублях.']);
 

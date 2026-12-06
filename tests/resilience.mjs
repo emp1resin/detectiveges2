@@ -66,6 +66,22 @@ async function council(f, round) {
   return room;
 }
 
+test('запись сохраняет источник у получателя, отложенная доставка сохраняет номер раунда', async t => {
+  const f=await duo(t);
+  const saved=await f.act(f.host,{type:'note',round:1,text:'Не видно лица у монитора.',refs:['collage']});
+  const note=saved.me.notes[0];
+  await council(f,1);
+  const draft=(await f.act(f.guest,{type:'propose',text:'За что Егор получил деньги?',refs:['collage']})).proposal.id;
+  for(const p of [f.guest,f.host])await f.act(p,{type:'vote',draft,yes:true});
+  await f.act(f.host,{type:'share',note:note.id,refs:['receipt'],round:1,to:f.guest.id});
+  const guest=await f.state(f.guest);
+  assert.deepEqual(guest.me.inbox[0].refs,['collage']);
+  assert.equal(guest.me.inbox[0].text,note.text);
+  assert.equal(guest.me.inbox[0].round,1);
+  assert.ok(guest.history[0].refs.every(id=>guest.docs[id]));
+  assert.deepEqual(guest.history[0].refs,['receipt']);
+});
+
 test('одновременный вход по одной ссылке и повтор отправки не занимают третьего места', async t => {
   const call = await fixture(t), code = 'K8W49P', quickly = '/api/rehearsals/' + code;
   const first = {name: 'Аня', claim: claim()}, second = {name: 'Илья', claim: claim()};

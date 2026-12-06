@@ -59,6 +59,7 @@ const example = {
   refs: all,
 };
 const verdicts = [
+  ["Сначала думали на Ингу, теперь обвиняем Егора.", "wrong"],
   ["Убийца — Ракитина.", "guess"],
   ["Инга (распорядительница фонда)", "guess"],
   ["Это была Инга.", "guess"],
@@ -178,4 +179,17 @@ for (const who of ["Инга", "Егор", "Лев"]) {
   assert.equal(unresolved.points, null);
   assert.doesNotMatch(unresolved.clarification, /инга|второй|столом|учт|угадали|верное имя/iu);
 }
+const writtenAtTheTable = {
+  who:"Это сделала Инга Ракитина.",
+  lie:"Инга написала, будто при падении сидела за столом. Там Егор со Львом, она солгала о своём месте.",
+  why:"Инга отдала семейную выплату на лечение выживших. Вера признала, что утвердила титры без Али.",
+  proof:"На карточке АЛЯ. По листу съёмки её перевернули ко второму дублю. На общем плане в 00:42 двое остаются сидеть, третий гость у монитора толкает Веру. На портретном плане второго дубля за столом Егор и Лев. Значит, у Веры оставалась Инга.",
+};
+assert.equal(fixture(writtenAtTheTable).outcome,"solved");
+assert.equal(fixture(writtenAtTheTable).points,10);
+assert.equal(fixture({...writtenAtTheTable,who:"Мы обвиняем Егора."}).outcome,"review");
+assert.equal(fixture({...writtenAtTheTable,who:"Мы обвиняем Егора."}).points,null);
+assert.notEqual(fixture({...writtenAtTheTable,refs:["collage"]}).outcome,"solved");
+const swappedCameras = example.proof.replace("На общем плане","На портретном плане").replace("На портретной полосе второго дубля","На общем плане второго дубля");
+assert.notEqual(fixture({proof:swappedCameras}).outcome,"solved");
 console.log(questions.length + " архивных запросов, " + verdicts.length + " вариантов обвинения и отдельные проверки доказательств, оценок и нейтрального уточнения.");

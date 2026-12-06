@@ -1,0 +1,130 @@
+// Play from the labels and documents on the screens. Neither browser reads room state.
+const assert = require('node:assert/strict');
+const {randomInt} = require('node:crypto');
+const playwright = require(process.env.QA_PLAYWRIGHT || 'playwright');
+const button = (page, name) => page.getByRole('button', {name, exact:true});
+const source = (scope, title) => scope.getByRole('button', {name:new RegExp('^'+title+'(?:\\s|$)')}).first();
+const click = (p,name) => button(p,name).click();
+
+async function writeTurn(p, text) {
+  await click(p,'Мой ход');
+  await p.getByLabel('Что вы заметили или хотите проверить?').fill(text);
+  await click(p,'Сохранить у себя');
+}
+async function voteTogether(players){
+  for(const p of players)await click(p,'Подтвердить текст');
+}
+async function council(players, question){
+  const [writer]=players;
+  await writer.getByRole('heading',{name:'Общий совет',exact:true}).waitFor();
+  await writer.getByLabel('Что проверим в первую очередь?').fill(question);
+  await writer.getByRole('checkbox',{name:'Пересылка перед выпуском',exact:true}).check();
+  await click(writer,'Показать команде');
+  await voteTogether(players);
+}
+async function openFold(scope,text){
+  const title=scope.getByText(text,{exact:true});
+  const fold=title.locator('..');
+  if(!(await fold.evaluate(el=>el.open)))await title.click();
+  return fold;
+}
+async function run(){
+  const browsers=[];
+  try{
+    const first=process.env.QA_CASE==='webkit-host'?'webkit':'chromium';
+    const second=process.env.QA_GUEST_ENGINE||(first==='webkit'?'chromium':'webkit');
+    const pages=[];
+    for(const engine of [first,second]){
+      const browser=await playwright[engine].launch({executablePath:engine==='chromium'?process.env.QA_CHROMIUM:process.env.QA_WEBKIT});
+      browsers.push(browser);
+      const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,locale:'ru-RU'});
+      const p=await context.newPage();p.setDefaultTimeout(22000);pages.push(p);
+    }
+    const [a,b]=pages;
+    const url=new URL(process.env.QUEST_URL), alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    url.searchParams.set('duo',Array.from({length:6},()=>alphabet[randomInt(alphabet.length)]).join(''));
+    for(const [i,p] of pages.entries()){
+      await p.goto(url.href);await p.getByLabel('Как тебя зовут?').fill(['Ия','Саша'][i]);
+      await click(p,'Войти в репетицию');await p.getByRole('heading',{name:'Кто уже здесь'}).waitFor();
+    }
+    await click(a,'Раздать роли');
+    for(const p of pages){
+      await openFold(p,'Только вам · воспоминание и личное задание');
+      await p.getByRole('heading',{name:'Ваша задача',exact:true}).waitFor();
+      await click(p,'Открыть первое поручение');
+    }
+    await click(a,'Досье');
+    await source(a,'Пересылка перед выпуском').click();
+    await click(a,'Показать снимки без подписи');
+    await click(a,'Нижний снимок');
+    assert.equal(await button(a,'Нижний снимок').getAttribute('aria-pressed'),'true');
+    assert.doesNotMatch(await a.locator('main').innerText(),/Рядом с Верой|Синицын/u);
+    await a.getByRole('img',{name:/рукава/}).waitFor();
+    await click(a,'К материалу');
+    await openFold(a,'Записать наблюдение по этой улике');
+    const observation='На нижнем снимке различим рукав. По нему я бы никого не называла.';
+    await a.getByLabel('Что вы заметили или хотите проверить?').fill(observation);await click(a,'Сохранить у себя');
+    await click(a,'Поделиться этой записью');
+    const recipient=a.getByLabel('Получатель');
+    await recipient.selectOption({label:await recipient.locator('option').filter({hasText:/^Саша ·/}).innerText()});
+    await click(a,'Отправить копию');
+    await click(b,'Досье');
+    const incoming=b.locator('summary').filter({hasText:/^Входящие \([1-9]/});
+    await incoming.waitFor();await incoming.click();
+    const msg=b.locator('article').filter({hasText:observation}).last();
+    await source(msg,'Пересылка перед выпуском').waitFor();
+    await click(msg,'Ответить отправителю');
+    assert.match(await b.getByLabel('Получатель').locator('option:checked').innerText(),/^Ия ·/);
+    await b.getByLabel('Сообщение или вопрос (по желанию)').fill('Попрошу у архива, откуда взялась подпись.');
+    await click(b,'Отправить копию');
+    await writeTurn(b,'Лицо закрыто. Имя есть только в подписи.');
+    await click(a,'Завершить сверку');
+    await a.getByRole('heading',{name:'Сверка закончена'}).waitFor();
+    await a.getByText(/Свой ход заканчивает Саша/).waitFor();
+    await click(b,'Завершить сверку');
+    await council(pages,'За что заплатили Егору? Можно увидеть целую расписку?');
+    for(const p of pages){
+      const answer=await openFold(p,'Ответ на вопрос совета');
+      await source(answer,'Расписка Егора целиком').click();
+      await p.getByText(/За право однократной публикации/, {exact:false}).first().waitFor();
+      await writeTurn(p,'В расписке речь об одном тираже портрета. Назначение платежа можно процитировать.');
+    }
+    for(const p of pages)await click(p,'Завершить сверку');
+    await council(pages,'Хотим непрерывный общий план, в том числе время до падения.');
+    for(const p of pages){
+      const answer=await openFold(p,'Ответ на вопрос совета');
+      await source(answer,'Непрерывный общий план').click();
+      await p.getByText(/Двое гостей сидят за столом/).first().waitFor();
+    }
+    await click(a,'Мой ход');await click(a,'Запросить архив');
+    await a.getByLabel('Что хотите проверить?').fill('Можно увидеть обе портретные полосы? Кто сидел за столом во втором дубле?');
+    await click(a,'Отправить запрос');
+    await a.getByRole('heading',{name:'Ответ архива',exact:true}).waitFor();
+    await source(a,'Две полосы портретной камеры').click();
+    await a.getByRole('table',{name:'Опись портретной камеры'}).waitFor();
+    for(const p of pages)await writeTurn(p,'По одной камере видим событие, по другой проверим лица за столом.');
+    for(const p of pages)await click(p,'Завершить сверку');
+    await a.getByRole('heading',{name:'Вердикт редакции'}).waitFor();
+    const who='Это сделала Инга Ракитина.';
+    await a.getByLabel('Кто, по-вашему, виновен?').fill(who);
+    await click(a,'Открыть материал Лист съёмки · обе стороны');
+    await a.getByRole('heading',{name:'Лист съёмки · обе стороны',exact:true}).waitFor();
+    await click(a,'Назад');
+    assert.equal(await a.getByLabel('Кто, по-вашему, виновен?').inputValue(),who);
+    await a.getByLabel('Какое показание вы проверили?').fill('Инга написала, будто при падении сидела за столом. Там Егор со Львом, она солгала о своём месте.');
+    await a.getByLabel('Что известно о мотиве?').fill('Инга отдала семейную выплату на лечение выживших. Вера признала, что утвердила титры без Али.');
+    await a.getByLabel('Как улики связаны между собой?').fill('На карточке АЛЯ. По листу съёмки её перевернули ко второму дублю. На общем плане в 00:42 двое остаются сидеть, третий гость у монитора толкает Веру. На портретном плане второго дубля за столом Егор и Лев. Значит, у Веры оставалась Инга.');
+    for(const label of ['Лист съёмки · обе стороны','Непрерывный общий план','Две полосы портретной камеры','Ведомость фонда целиком','Протокол бесед с приложением']){
+      await a.getByRole('checkbox',{name:label,exact:true}).check();
+    }
+    await click(a,'Показать команде');await voteTogether(pages);
+    for(const p of pages){
+      await p.getByRole('heading',{name:'Дело раскрыто',exact:true}).waitFor();
+      await p.getByRole('heading',{name:'10 из 10',exact:true}).waitFor();
+      await openFold(p,'Как восстановить события');
+      await p.getByRole('heading',{name:'Кто стоял у монитора'}).waitFor();
+    }
+    console.log('Два мобильных профиля прошли публичные экраны по надписям. Просмотр без подписи, обмен и ответ коллеге, вложение совета, личный запрос, сохранение черновика и подписанная победа 10/10.');
+  }finally{await Promise.all(browsers.map(b=>b.close()));}
+}
+run().catch(e=>{console.error(e);process.exitCode=1;});
