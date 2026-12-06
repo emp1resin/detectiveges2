@@ -252,7 +252,8 @@ async function share(a, peer, photo) {
   const send = form(p, 'share');
   await send.locator('[name="to"]').selectOption(peer.id);
   if (!photo) {
-    await send.locator('[name="ref"]').selectOption(a.ref);
+    await send.getByText(a.refTitle, {exact: true}).waitFor();
+    assert.equal(await send.locator('[name="ref"]').count(), 0, 'У сохранённой записи остаётся исходная улика');
     assert.equal((await send.locator('.quote').innerText()).trim(), a.shareText);
   }
   const state = await command(a, () => submit(send));
@@ -362,7 +363,10 @@ async function runCase(engine, root, site, playwright) {
       a.privateText = 'Личная версия ' + a.name + ' ' + a.code;
       a.shareText = 'Проверь этот источник, ' + a.name + ' ' + a.code;
       await recordNote(a, a.privateText);
-      await recordNote(a, a.shareText);
+      await form(a.page, 'note').locator('[name="ref"]').selectOption(a.ref);
+      const saved = await recordNote(a, a.shareText);
+      assert.deepEqual(saved.me.notes.find(n => n.text === a.shareText).refs, [a.ref]);
+      a.refTitle = saved.docs[a.ref].title;
       a.photo = await uploadPhoto(a, i + 71);
     }
     assert.notEqual(h.photo.hash, g.photo.hash);
@@ -412,7 +416,8 @@ async function runCase(engine, root, site, playwright) {
     const request = form(g.page, 'ask');
     await request.locator('[name="text"]').fill('За что Егор получил деньги по расписке?');
     await command(g, () => submit(request));
-    await g.page.getByText('Ответ архива сохранён во входящих.', {exact: true}).waitFor();
+    await g.page.getByRole('heading', {name: 'Ответ архива', exact: true}).waitFor();
+    await g.page.getByText('Копия этого ответа есть во входящих вашего досье.', {exact: true}).waitFor();
     await listen(g, 'veraTape', 'vera.wav', 5.0, 'Список тогда утвердила я');
     await finishRound(actors, ['Проверим, кто был виден у стола.', 'Есть разница между голосом и присутствием в кадре.']);
     await approve(actors, {text: solve ? 'Пришлите непрерывный общий план.' : 'Кто был за столом на полосах портретной камеры?'}, ['collage']);
