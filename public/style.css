@@ -172,3 +172,5 @@ details > :where(p,ul,form,.record,.sources) + :where(p,ul,.sources,form) { marg
   .primary, .secondary, .quiet, .tab, .source { border: 1px solid ButtonText; }
   .tab.selected { outline: 2px solid Highlight; outline-offset: -2px; }
 }
+[data-compare-actions]:not([hidden]) { display: grid; gap: .85rem; }
+[data-compare-source] .source-sheet { padding: .85rem; }

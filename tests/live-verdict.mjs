@@ -36,13 +36,15 @@ const verdict={
   refs:['sheet','wide','portraits','fund','statement']
 };
 const clarification=await act(players[0],'propose',verdict);
-assert.ok(clarification.clarify,'Комната уточняет противоречие');
-assert.equal(clarification.room.proposal,null);
-const agreed=(await act(players[0],'propose',{...verdict,keep:true})).room.proposal;
+const askedBeforeVote=Boolean(clarification.clarify) && clarification.room.proposal===null;
+// Even when a service offers a premature vote, check what the second phone actually receives.
+const agreed=clarification.room.proposal ?? (await act(players[0],'propose',{...verdict,keep:true})).room.proposal;
 await act(players[0],'vote',{draft:agreed.id,yes:true});
 const end=(await act(players[1],'vote',{draft:agreed.id,yes:true})).room;
 assert.equal(end.phase,'done');
+console.log('Подписанный протокол: уточнение '+(askedBeforeVote?'да':'нет')+', исход '+end.result.outcome+', баллы '+(end.result.points??'без оценки')+'.');
+assert.equal(end.result.form.proof,verdict.proof);
+assert.ok(askedBeforeVote,'Комната уточняет противоречие до голосования');
 assert.equal(end.result.points,null);
 assert.equal(end.result.outcome,'review');
-assert.equal(end.result.form.proof,verdict.proof);
 console.log('Два участника подписали дословный протокол. Отвергнутая цитата не принесла победу и баллы.');

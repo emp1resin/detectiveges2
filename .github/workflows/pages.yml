@@ -2,6 +2,10 @@ name: Publish detective quest
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - README.md
+      - AGENTS.md
+      - 'docs/**'
   workflow_dispatch:
 permissions:
   contents: read
@@ -83,3 +87,8 @@ jobs:
         env:
           QUEST_SERVICE: https://detectiveges2-rooms.r-ahunzanof.workers.dev
         run: node tests/live-verdict.mjs
+      - name: Play a full case with seven, eight, nine and ten independent participants
+        env:
+          QUEST_SERVICE: https://detectiveges2-rooms.r-ahunzanof.workers.dev
+          QUEST_ORIGIN: https://emp1resin.github.io
+        run: node tests/live-company.mjs

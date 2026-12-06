@@ -236,7 +236,7 @@ function dossier(){
     if(clips.length)related+='<section class="stack"><h3>Голоса и расшифровки</h3>'+voiceRows(clips)+'</section>';
     if(room.intro&&matches(room.intro.narrator,room.intro.egor))related+=button('Открыть вводную и сообщение Егора','brief','quiet');
   }
-  return heading('Архив дела','Досье','Здесь можно снова открыть улику, поднять свою запись или найти, что прислал коллега.')+
+  return heading('Архив дела','Досье','Откройте улику, чтобы перечитать её, сопоставить с другой или передать копию.')+
     '<div class="spread"><section class="stack archive-catalog"><div class="between"><h2>Все доступные улики</h2>'+(editing?button('Добавить фото','upload','secondary'):'')+'</div><form class="search-bar" data-form="search">'+input('Поиск по тексту и именам','q','type="search" value="'+escape(query)+'"')+submit('Найти','secondary')+'</form>'+
     (q?button('Сбросить поиск','search-clear','quiet'):personalFiles)+sourceButtons(found)+related+(q&&!found.length&&!related?'<p>Совпадений нет.</p>':'')+'</section>'+
     panel('<h2>Общая доска</h2><p class="meta">Эти источники видит вся редакция. Их можно приложить к общему вопросу или вердикту.</p>'+sourceButtons(room.board)+(room.boardNotes.length?'<details data-fold="shared"><summary>Записи на доске ('+room.boardNotes.length+')</summary>'+messages(room.boardNotes)+'</details>':'')+(history?'<details data-fold="history"><summary>Вопросы прошлых советов</summary>'+history+'</details>':''),'sidebar')+'</div>';
@@ -264,23 +264,45 @@ function coverView(){
   if(!colleague||!colleague.active)return button('К моей роли','close','secondary')+heading('Участники','Поручение уже передано');
   return button('К моей роли','close','quiet')+heading('Участники','Передать поручение?')+panel('<p><strong>'+escape(colleague.name)+'</strong> будет на паузе. Во время раунда его поручение получит один из оставшихся игроков. Если сейчас обсуждается текст совета, его потребуется подтвердить снова.</p><p>Участник сможет вернуться со своей ролью.</p>'+button('Подтвердить паузу для '+colleague.name,'cover','primary',colleague.id)+button('Оставить в игре','close','secondary'),'lead-panel');
 }
+function evidenceBody(id,preview=false){
+  const d=room.docs[id];
+  const voices=(room.voices||[]).filter(v=>v.doc===id);
+  const audio=voices.length?'':sceneAudio(id,d.audio);
+  return '<article class="source-sheet stack">'+(preview?'<h3>'+escape(d.title)+'</h3>':'')+'<p class="source-stamp">'+escape(d.stamp||'Архив редакции')+'</p>'+
+    (d.image?'<figure><img class="evidence-image" src="'+escape(d.image)+'" alt="На верхнем снимке женщина и мужчина с листами у микрофона. На нижнем женщина с листом стоит у монитора. Остальная часть фигуры справа скрыта.">'+(d.caption?'<figcaption>'+escape(d.caption)+'</figcaption>':'')+'</figure>':'')+
+    (d.photo?'<img class="photo" '+(preview?'data-compare-photo':'id="uploaded-image"')+' alt="'+escape(d.title)+'">':'')+audio+voiceRows(voices,d.audio,d.body)+
+    (audio?'<p class="meta">Расшифровка</p>':'')+'<div class="paper-copy">'+paragraphs(d.body)+'</div></article>';
+}
+function comparisonPanel(id){
+  const otherIds=Object.keys(room.docs).filter(other=>other!==id);
+  if(!otherIds.length)return '';
+  const canWrite=room.me.active&&room.phase!=='done';
+  return '<details class="fold" data-fold="compare"><summary>Сопоставить с другой уликой</summary>'+
+    '<form class="form" data-form="compare" data-persist><label class="field">Второй материал<select name="other" required><option value="">Выберите из своего досье</option>'+
+    otherIds.map(other=>'<option value="'+escape(other)+'">'+escape(titleOf(other))+'</option>').join('')+'</select></label><div data-compare-source></div>'+
+    (canWrite?'<div data-compare-actions hidden><label class="field">Пометка (по желанию)<select name="relation"><option value="">Без пометки</option><option>Поддерживает версию</option><option>Противоречит версии</option><option>Нужно проверить</option></select></label>'+
+      area('Что вы заметили, когда сравнили материалы?','text',true,860)+submit('Сохранить связь в досье')+'</div>':'')+'</form></details>';
+}
+function refreshComparison(form){
+  const other=form.elements.other.value, doc=room.docs[other];
+  const output=form.querySelector('[data-compare-source]');
+  output.innerHTML=doc&&other!==view.id?evidenceBody(other,true):'';
+  const actions=form.querySelector('[data-compare-actions]');
+  if(actions)actions.hidden=!doc||other===view.id;
+  if(doc?.photo)showPhoto(other,output.querySelector('[data-compare-photo]'));
+}
 function documentView(id){
   const d=room.docs[id];
   if(!d)return heading('Досье','Материал пока закрыт')+button('Назад','close','quiet');
-  const voices=(room.voices||[]).filter(v=>v.doc===id);
-  const audio=voices.length?'':sceneAudio(id,d.audio);
   const shared=room.board.includes(id);
-  return button('Назад','close','quiet')+heading(d.kind||'Улика',d.title)+
-    '<div class="spread"><article class="source-sheet stack"><p class="source-stamp">'+escape(d.stamp||'Архив редакции')+'</p>'+
-    (d.image?'<figure><img class="evidence-image" src="'+escape(d.image)+'" alt="На верхнем снимке женщина и мужчина с листами у микрофона. На нижнем женщина с листом стоит у монитора. Остальная часть фигуры справа скрыта.">'+(d.caption?'<figcaption>'+escape(d.caption)+'</figcaption>':'')+'</figure>':'')+
-    (d.photo?'<img class="photo" id="uploaded-image" alt="'+escape(d.title)+'">':'')+audio+voiceRows(voices,d.audio,d.body)+
-    (audio?'<p class="meta">Расшифровка</p>':'')+'<div class="paper-copy">'+paragraphs(d.body)+'</div></article>'+
-    panel('<h2>Где хранится</h2><p>'+(shared?'На общей доске. Эту копию можно приложить к вопросу на совете.':'В вашем досье. Чтобы редакция смогла приложить эту улику к общему запросу, передайте копию на доску.')+'</p>'+(room.phase!=='done'&&room.me.active?button('Передать материал','share','primary',id):''),'sidebar')+'</div>';
+  return button('Назад','close','quiet')+heading(d.kind||'Улика',d.title)+'<div class="spread">'+evidenceBody(id)+
+    panel('<h2>Где хранится</h2><p>'+(shared?'На общей доске. Эту копию можно приложить к вопросу на совете.':'В вашем досье. Чтобы редакция смогла приложить эту улику к общему запросу, передайте копию на доску.')+'</p>'+(room.phase!=='done'&&room.me.active?button('Передать материал','share','primary',id):'')+comparisonPanel(id),'sidebar')+'</div>';
 }
 function sharing(){
   const refs=Object.keys(room.docs), n=room.me.notes.find(n=>n.id===view.note);
+  const attachments=n?.refs.length>1?'<p class="meta">Вместе с записью вы передадите оба материала.</p>'+list(n.refs.map(id=>escape(titleOf(id)))):refSelect(refs,view.id||'collage');
   return button('Назад','close','quiet')+heading('Обмен уликами','С кем поделиться?','На общей доске копию увидят все. При личной передаче она попадёт во входящие выбранному коллеге.')+
-    panel('<form class="form" data-form="share" data-persist>'+refSelect(refs,view.id||'collage')+'<label class="field">Получатель<select name="to"><option value="board">Общая доска редакции</option>'+room.players.filter(p=>p.active&&p.id!==room.me.id).map(p=>'<option value="'+escape(p.id)+'">'+escape(p.name)+' · '+escape(p.role.job)+(p.bot?' · учебный':'')+'</option>').join('')+'</select></label>'+
+    panel('<form class="form" data-form="share" data-persist>'+attachments+'<label class="field">Получатель<select name="to"><option value="board">Общая доска редакции</option>'+room.players.filter(p=>p.active&&p.id!==room.me.id).map(p=>'<option value="'+escape(p.id)+'">'+escape(p.name)+' · '+escape(p.role.job)+(p.bot?' · учебный':'')+'</option>').join('')+'</select></label>'+
     (n?'<p class="meta">С копией уйдёт ваша запись</p><p class="quote">'+escape(n.text)+'</p>':area('Сообщение или вопрос (по желанию)','text',false,700))+
     (room.mode==='duo'?'<p class="meta">В течение раунда учебный коллега ответит материалом из своего досье.</p>':'')+submit('Отправить копию')+'</form>','entry');
 }
@@ -386,6 +408,8 @@ function draw(){
   app.innerHTML=(room.phase==='lobby'?'':tabnav())+(offline?'<p class="error" role="status">Связь с комнатой прервалась. Ждём подключения.</p>':'')+(pendingCount?'<p class="status">На этом устройстве. Ожидают отправки: '+pendingCount+'.</p>':'')+(noteMsg?'<p class="status" role="status">'+escape(noteMsg)+'</p>':'')+scheduleNote()+body;
   if(open)for(const el of app.querySelectorAll('details[data-fold]'))el.open=open.has(el.dataset.fold);
   restoreForms();
+  const comparison=app.querySelector('form[data-form="compare"]');
+  if(comparison)refreshComparison(comparison);
   if(editDraft&&room.proposal&&app.querySelector('[data-form="propose"]')){const f=app.querySelector('[data-form="propose"]');for(const [k,v] of Object.entries(room.proposal.form??{text:room.proposal.text})){const el=f.elements.namedItem(k);if(el?.tagName==='TEXTAREA'&&!el.value)el.value=v;}}
   if(view?.kind==='doc'&&room.docs[view.id]?.photo)showPhoto(view.id);
   if(view?.kind==='upload')loadPhotoDraft();
@@ -400,7 +424,8 @@ function scheduleNote(){
   if(room.phase==='verdict')return '<p class="status">Подтвердите общий протокол до '+escape(endTime)+'.</p>';
   return '<aside class="status stack"><p>Скоро общий вердикт. К '+escape(endTime)+' протокол нужно утвердить.</p>'+(room.host===room.me.id&&view?.kind!=='fast-confirm'?button('Открыть архив и перейти к вердикту','fast-confirm','secondary'):'')+'</aside>';
 }
-async function showPhoto(id){
+async function showPhoto(id,el=document.querySelector('#uploaded-image')){
+  if(!el)return;
   const k=code+':'+room.me.id+':'+id;
   try{
     if(!cachePhoto.has(k)){
@@ -409,8 +434,8 @@ async function showPhoto(id){
       const url=URL.createObjectURL(await response.blob());
       if(cachePhoto.has(k))URL.revokeObjectURL(url);else cachePhoto.set(k,url);
     }
-    const el=document.querySelector('#uploaded-image');if(el&&view?.id===id)el.src=cachePhoto.get(k);
-  }catch{if(view?.kind==='doc'&&view.id===id)notify('Не удалось загрузить фото. Откройте его ещё раз.');}
+    if(el.isConnected)el.src=cachePhoto.get(k);
+  }catch{if(el.isConnected)notify('Не удалось загрузить фото. Откройте его ещё раз.');}
 }
 function photoDatabase(){
   if(!photoDB)photoDB=new Promise((resolve,reject)=>{
@@ -548,12 +573,18 @@ app.addEventListener('submit',async e=>{
       noteMsg='Возвращение подтверждено. На новом телефоне нажмите «Проверить подтверждение».';
     }
     if(mode==='search')query=String(values.q||'');
-    if(mode==='note'){
-      const v=await action({type:'note',text:values.text,refs:[values.ref],round:room.round},{queue:true});
-      clearDraft(key);noteMsg=v.queued?'Запись пока на этом устройстве. После подключения она появится в личном досье.':'Сохранено в личном досье.';
+    if(mode==='note'||mode==='compare'){
+      const comparing=mode==='compare';
+      const refs=comparing?[view.id,values.other]:[values.ref];
+      if(comparing&&(!room.docs[values.other]||values.other===view.id))throw Error('Выберите другой материал из своего досье.');
+      const text=comparing&&values.relation?values.relation+'. '+values.text:values.text;
+      const v=await action({type:'note',text,refs,round:room.round},{queue:true});
+      clearDraft(key);noteMsg=v.queued?'Запись пока на этом устройстве. После подключения она появится в личном досье.':comparing?'Связь сохранена в досье, в разделе «Мои записи».':'Сохранено в личном досье.';
     }
     if(mode==='share'){
-      const v=await action({type:'share',to:values.to,text:values.text||'',note:view.note,refs:[values.ref],round:room.round},{queue:true});
+      const note=room.me.notes.find(n=>n.id===view.note);
+      const refs=note?.refs.length>1?note.refs:[values.ref];
+      const v=await action({type:'share',to:values.to,text:values.text||'',note:view.note,refs,round:room.round},{queue:true});
       clearDraft(key);noteMsg=v.queued?'Передача ожидает связи.':values.to==='board'?'Опубликовано на общей доске.':'Доставлено · '+who(values.to);
       view=null;viewTrail=[];tab='main';
     }
@@ -593,6 +624,9 @@ app.addEventListener('play',e=>{
   if(!(e.target instanceof HTMLAudioElement))return;
   for(const recording of app.querySelectorAll('audio'))if(recording!==e.target&&!recording.paused)recording.pause();
 },true);
+app.addEventListener('change',e=>{
+  if(e.target.name==='other'&&e.target.form?.dataset.form==='compare')refreshComparison(e.target.form);
+});
 app.addEventListener('click',async e=>{
   const el=e.target.closest('[data-act]');if(!el||pending)return;
   const k=el.dataset.act,v=el.dataset.val||'';
