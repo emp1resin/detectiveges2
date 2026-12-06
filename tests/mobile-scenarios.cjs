@@ -332,8 +332,11 @@ async function run() {
     await search.locator('[name="q"]').fill(observation);
     await submit(search);
     const received = h.locator('article.record').filter({hasText:observation}).first();
-    await button(received, 'doc', uploaded.photoId).waitFor();
-    await button(received, 'doc', 'collage').waitFor();
+    await button(received, 'doc', uploaded.photoId).click();
+    await h.waitForFunction(() => document.querySelector('#uploaded-image')?.naturalWidth === 3);
+    await button(h, 'close').click();
+    await button(received, 'doc', 'collage').click();
+    await h.getByRole('heading', {name: uploaded.room.docs.collage.title, exact: true}).waitFor();
     console.log('Сопоставление пережило перезагрузку. Коллега нашёл запись в своём досье и открыл оба источника.');
     await tab(h, 'main');
     await tab(replacement, 'main');

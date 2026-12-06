@@ -1,8 +1,15 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
+import {handle} from '../api.mjs';
+import {EVIDENCE} from '../case.mjs';
 
 const service=process.env.QUEST_SERVICE;
 if(!service)throw new Error('Set QUEST_SERVICE to the room service being verified.');
+const healthUrl=new URL('/api/health',service);
+const expectedHealth=await (await handle(new Request(healthUrl))).json();
+const liveHealth=await fetch(healthUrl,{cache:'no-store',signal:AbortSignal.timeout(20000)});
+assert.equal(liveHealth.status,200);
+assert.deepEqual(await liveHealth.json(),expectedHealth,'На сервере должна работать сборка этого дела');
 const uid=()=>randomUUID().replaceAll('-','');
 const players=[{name:'Яна',claim:uid()},{name:'Марк',claim:uid()}];
 async function post(path,body,player){
@@ -16,7 +23,10 @@ const root='/api/rooms/'+first.room.code;
 const act=(player,type,body={})=>post(root+'/action',{type,requestId:uid(),...body},player);
 const guest=await post(root+'/join',players[1]);
 players[0].id=first.room.me.id;players[1].id=guest.room.me.id;
-await act(players[0],'start');
+const opening=(await act(players[0],'start')).room;
+assert.equal(opening.docs.collage.body,EVIDENCE.collage.body);
+assert.equal(opening.docs.collage.caption,EVIDENCE.collage.caption);
+console.log('Проверена опубликованная версия '+expectedHealth.version+' и первая улика в профиле участника.');
 for(const p of players)await act(p,'intro');
 for(let round=1;round<=3;round++){
   for(const [i,p] of players.entries()){
