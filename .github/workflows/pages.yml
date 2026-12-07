@@ -63,6 +63,19 @@ jobs:
           QA_CASE: ${{ matrix.entry }}
           QUEST_URL: ${{ needs.publish.outputs.url }}play/
         run: node tests/two-devices.cjs
+      - name: Play the three paired investigations on the published site
+        env:
+          QA_CASE: ${{ matrix.entry }}
+          QUEST_URL: ${{ needs.publish.outputs.url }}play/
+          QA_VIDEO_DIR: ${{ runner.temp }}/quest-footage
+        run: |
+          export QA_HOST_ENGINE="${QA_CASE%-host}"
+          if [[ "$QA_HOST_ENGINE" == chromium ]]; then export QA_GUEST_ENGINE=webkit; else export QA_GUEST_ENGINE=chromium; fi
+          node tests/print-pair.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: published-game-${{ matrix.entry }}
+          path: ${{ runner.temp }}/quest-footage
       - name: Test all rounds, offline notes, photo draft and role recovery
         env:
           QA_CASE: ${{ matrix.entry }}
