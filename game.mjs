@@ -133,6 +133,23 @@ function checkedRefs(r,p,raw,onlyBoard=false) {
   return refs;
 }
 function requireText(raw,n=900){const text=clip(raw,n);check(text.length>0,'Напишите своими словами, что хотите сообщить.');return text;}
+const inspectionRefs={2:{witness:'folioLeaf',reader:'roofDate'},3:{witness:'cueMark',reader:'cueLog'}};
+function issueInspection(r,n){
+  if(!r.printTeam||!inspectionRefs[n])return;
+  const eligible=voters(r);
+  const previous=r.inspectionTeam||r.printTeam;
+  const next=eligible.filter(p=>!Object.values(previous).includes(p.id));
+  for(const id of [previous.reader,previous.witness]){
+    const p=eligible.find(player=>player.id===id);
+    if(p)next.push(p);
+  }
+  r.inspectionTeam={};
+  for(const [index,seat] of ['witness','reader'].entries()){
+    const ref=inspectionRefs[n][seat],holder=next[index];
+    if(holder){r.inspectionTeam[seat]=holder.id;grant(holder,[ref]);}
+    else publicDocs(r,[ref]);
+  }
+}
 function giveRound(r,n) {
   r.phase='round';r.round=n;r.proposal=null;r.attempts=0;r.cross=[];
   for(const p of r.players){
@@ -140,6 +157,7 @@ function giveRound(r,n) {
     const job=roleOf(p).rounds[n-1];
     if(p.active)grant(p,(job.grant??[]).filter(id=>!deferred.has(id)));
   }
+  issueInspection(r,n);
   assignCover(r);
 }
 function assignCover(r){
@@ -186,6 +204,7 @@ function checkReady(r){
   if(r.phase!=='round'||!active(r).every(p=>p.ready))return;
   r.proposal=null;r.attempts=0;
   if(r.round===1&&r.printTeam)publicDocs(r,['proofA','proofB','proofMail']);
+  if(r.inspectionTeam&&inspectionRefs[r.round])publicDocs(r,Object.values(inspectionRefs[r.round]));
   if(r.round===3){r.phase='verdict';publicDocs(r,[...full,'veraTape','levTape',...(r.printTeam?['proofA','proofB','proofMail','printRun']:[])]);record(r,'Вердикт. Семь архивных материалов и обе записи доступны всей редакции.');}
   else {r.phase='council';record(r,'Совет начался. Сформулируйте общий запрос.');}
 }
@@ -197,6 +216,7 @@ function schedule(r){
 }
 function openTimedVerdict(r){
   if(r.phase==='verdict'||r.phase==='done')return;
+  if(r.inspectionTeam&&inspectionRefs[r.round])publicDocs(r,Object.values(inspectionRefs[r.round]));
   if(r.phase==='round'){
     const activeHumans=voters(r);
     const editor=activeHumans.find(p=>p.ready)??activeHumans.find(p=>p.id===r.host)??activeHumans[0];
@@ -233,6 +253,16 @@ function setActive(r,p,state){
   if(!state){
     check(voters(r).length>1&&r.players.filter(x=>!x.active).length<2,'Сейчас оставайтесь в комнате: нужен ещё один активный участник.',409);
     p.active=false;p.ready=false;
+    if(r.phase==='round'&&r.inspectionTeam&&inspectionRefs[r.round]){
+      for(const [seat,owner] of Object.entries(r.inspectionTeam)){
+        if(owner!==p.id)continue;
+        const ref=inspectionRefs[r.round][seat];
+        const others=voters(r).filter(member=>!Object.values(r.inspectionTeam).includes(member.id));
+        const sub=others.find(member=>!member.ready)||others[0];
+        if(sub){r.inspectionTeam[seat]=sub.id;sub.ready=false;grant(sub,[ref]);}
+        else publicDocs(r,[ref]);
+      }
+    }
     if(r.round===1&&r.phase==='round'&&r.printTeam){
       for(const [seat,owner] of Object.entries(r.printTeam)){
         if(owner!==p.id)continue;
@@ -360,6 +390,23 @@ export function act(r,p,b){
     deliver(r,p,{to:'board',refs,text,round:1});
     return {};
   }
+  if(b.type==='fileInspection'){
+    check(r.phase==='round'&&b.round===r.round&&inspectionRefs[r.round]&&p.intro&&!p.ready,'Этот ход уже завершён.',409);
+    const seat=Object.keys(r.inspectionTeam||{}).find(key=>r.inspectionTeam[key]===p.id);
+    check(seat,'Это материал напарника.',409);
+    const ref=inspectionRefs[r.round][seat],observation=requireText(b.text,650);
+    const stripOptions={first:['strip1'],second:['strip2'],both:['strip1','strip2']};
+    const selectStrip=r.round===3&&seat==='reader';
+    if(selectStrip)check(Object.hasOwn(stripOptions,b.choice),'Выберите полосу, которую хотите посмотреть.');
+    check(p.notes.length<100,'Блокнот заполнен.');
+    const strips=selectStrip?stripOptions[b.choice]:[];
+    if(p.notes.some(note=>note.inspection&&note.round===r.round&&note.text===observation&&note.choice===(selectStrip?b.choice:null)))return {};
+    const refs=[ref,...strips];
+    grant(p,strips);
+    p.notes.unshift({id:randomHex(8),text:observation,refs,round:r.round,inspection:true,choice:selectStrip?b.choice:null});
+    deliver(r,p,{to:'board',refs,text:observation,round:r.round});
+    return {};
+  }
   if(b.type==='note'){
     check(['round','council','verdict'].includes(r.phase),'Редакционные записи для этой партии закрыты.',409);
     const refs=checkedRefs(r,p,b.refs);check(refs.length,'Приложите материал.');check(p.notes.length<100,'Досье заполнено.');
@@ -390,7 +437,7 @@ export function act(r,p,b){
     const refs=checkedRefs(r,p,b.refs);check(refs.length,'Приложите свой материал.');
     const text=requireText(b.text);const answer=route(r.round===2?1:2,text,refs);
     if(answer.branch==='clarify')return {clarify:answer.answer};
-    const requested={family:'receipt',sound:'track',image:'sheetFront',wide:'wide',portraits:'portraits'}[answer.branch];
+    const requested={family:'receipt',sound:'track',image:'sheetFront',wide:'wide',portraits:'portraits',printRun:'printRun'}[answer.branch];
     if(r.round===2&&(refs.some(id=>id==='statement'||id==='fund')||answer.branch==='family'))publicDocs(r,['veraTape']);
     if(requested){
       grant(p,[requested]);r.cross=r.cross.filter(x=>x!==requested);p.inbox.unshift({id:randomHex(7),from:'archive',text:answer.answer,refs:[requested],round:r.round});
@@ -422,6 +469,10 @@ export function summary(r,p){
     if(seat)me.printWork={seat,peer:r.printTeam[seat==='reader'?'witness':'reader']};
   }
   if(me.task){
+    if(r.inspectionTeam&&inspectionRefs[r.round]&&r.phase==='round'){
+      const seat=Object.keys(r.inspectionTeam).find(key=>r.inspectionTeam[key]===p.id);
+      if(seat)me.inspection={seat,peer:r.inspectionTeam[seat==='reader'?'witness':'reader'],ref:inspectionRefs[r.round][seat],otherRef:inspectionRefs[r.round][seat==='reader'?'witness':'reader']};
+    }
     const peer=r.mode==='duo'?voters(r).find(other=>other.id!==p.id):null;
     me.task={zone:me.task.zone,prompt:me.task.prompt,onSite:me.task.onSite,alternative:me.task.alternative,
       partner:peer?{id:peer.id,name:peer.name}:null,grant:me.task.grant.filter(id=>docs[id])};
@@ -429,9 +480,12 @@ export function summary(r,p){
   let draft=null;if(r.proposal){const d=r.proposal;draft={id:d.id,author:d.author,refs:d.refs,text:d.text,form:d.form??null,yes:Object.values(d.votes).filter(v=>v).length,voted:Object.keys(d.votes).length,mine:d.votes[p.id]??null};}
   let personal=null;if(isEnd)personal=r.players.map(v=>{const role=roleOf(v);const family=r.history[0]?.branch==='family';return {name:v.name,role:role.name,goal:role.goal,status:v.bot?'Учебный участник':role.id==='raya'?(family?'Достигнута · запрос совета':'Первым был другой запрос'):v.goalClaim?'Выполнено · самоотметка':'Выполнение не отмечено'};});
   const history=r.history.map(h=>({...h,refs:(h.refs??replySources(h.round,h.branch)).filter(id=>r.board.includes(id))}));
+  const closing=isEnd?[...DEBRIEF]:null;
+  if(closing&&r.printTeam)closing.push({title:'Что на самом деле разрешил Егор',text:'Зелёный кран слева от остекления, белый марш справа. С залом совпадает оттиск Б. Егор разрешил печатать этот вариант, с именем матери. В типографию ушёл лист А. Наряд не называет человека, который его прислал.',refs:['proofA','proofB','proofMail','printRun'].filter(id=>docs[id])});
+  if(closing&&r.inspectionTeam&&docs.folioLeaf&&docs.roofDate)closing.push({title:'Почему дата на папке ввела в заблуждение',text:'Четыре синие трубы появились при реконструкции в 2020 году. Страница с их фотографией и подписью под портретом попала в папку позднее 2013-го. По этому листу нельзя узнать, как подписали портрет в первом выпуске. Из старой расписки известно только, что Егор разрешил один раз опубликовать фотографию матери.',refs:['folioLeaf','roofDate','receipt'].filter(id=>docs[id])});
   return {code:r.code,size:r.size,mode:r.mode,phase:r.phase,round:r.round,rev:r.version,host:r.host,me,players:people,
     docs,board:r.board,boardNotes:r.boardNotes,news:r.news.slice(0,5),answer:r.answer,history,proposal:draft,attempts:r.attempts,
     voters:voters(r).length,canCover:started&&!isEnd&&r.host===p.id,cooperative:r.cooperative===true,
-    schedule:schedule(r),voices:roomVoices(r,p),result:isEnd?r.result:null,debrief:isEnd?(r.printTeam?[...DEBRIEF,{title:'Что на самом деле разрешил Егор',text:'Зелёный кран слева от остекления, белый марш справа. С залом совпадает оттиск Б. Егор разрешил печатать этот вариант, с именем матери. В типографию ушёл лист А. Наряд не называет человека, который его прислал.',refs:['proofA','proofB','proofMail','printRun'].filter(id=>docs[id])}]:DEBRIEF):null,personal,intro:started?{narrator:INTRO,egor:EGOR}:null};
+    schedule:schedule(r),voices:roomVoices(r,p),result:isEnd?r.result:null,debrief:closing,personal,intro:started?{narrator:INTRO,egor:EGOR}:null};
 }
 

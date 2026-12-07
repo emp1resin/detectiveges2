@@ -29,5 +29,12 @@ jobs:
           for i in {1..20}; do curl -fsS http://127.0.0.1:8765/ -o /dev/null && break; sleep 1; done
           if [[ "$QA_HOST_ENGINE" == chromium ]]; then export QA_GUEST_ENGINE=webkit; else export QA_GUEST_ENGINE=chromium; fi
           export QUEST_URL=http://127.0.0.1:8765/
-          QA_PLAYWRIGHT="$RUNNER_TEMP/quest-browser/node_modules/playwright" node tests/print-pair.cjs
+          export QA_PLAYWRIGHT="$RUNNER_TEMP/quest-browser/node_modules/playwright"
+          QA_VIDEO_DIR="$RUNNER_TEMP/quest-footage" node tests/print-pair.cjs
+          QA_CASE="$QA_HOST_ENGINE-host" EXPECTED_VOICES=22 node tests/published-voices.cjs
+      - name: Save both mobile screens
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-screens-${{ matrix.host }}
+          path: ${{ runner.temp }}/quest-footage
 

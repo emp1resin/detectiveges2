@@ -7,6 +7,7 @@ const output=join(root,'dist');
 await mkdir(join(output,'server'),{recursive:true});
 await mkdir(join(output,'.openai'),{recursive:true});
 const mime={
+  'assets/roof-proof.jpg':'image/jpeg',
   'index.html':'text/html; charset=utf-8','app.js':'text/javascript; charset=utf-8',
   'voices.js':'text/javascript; charset=utf-8','style.css':'text/css; charset=utf-8','assets/dossier.webp':'image/webp',
   'assets/prospekt.jpg':'image/jpeg','assets/vera.wav':'audio/wav','assets/lev.wav':'audio/wav'
