@@ -1,0 +1,33 @@
+name: Check the paired print scene
+on:
+  push:
+    branches: [work/ochnoe-rassledovanie]
+permissions:
+  contents: read
+jobs:
+  mobile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      matrix:
+        host: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm test && npm run build:pages && npm run build
+      - run: npm install --prefix "$RUNNER_TEMP/quest-browser" playwright@1.58.2
+      - run: "$RUNNER_TEMP/quest-browser/node_modules/.bin/playwright install --with-deps chromium webkit"
+      - name: Play a fresh room on two mobile viewports
+        env:
+          QA_HOST_ENGINE: ${{ matrix.host }}
+        run: |
+          node server.mjs --port 8765 --store "$RUNNER_TEMP/quest-room" > "$RUNNER_TEMP/quest-server.log" 2>&1 &
+          serverpid=$!
+          trap 'kill "$serverpid" 2>/dev/null || true' EXIT
+          for i in {1..20}; do curl -fsS http://127.0.0.1:8765/ -o /dev/null && break; sleep 1; done
+          if [[ "$QA_HOST_ENGINE" == chromium ]]; then export QA_GUEST_ENGINE=webkit; else export QA_GUEST_ENGINE=chromium; fi
+          export QUEST_URL=http://127.0.0.1:8765/
+          QA_PLAYWRIGHT="$RUNNER_TEMP/quest-browser/node_modules/playwright" node tests/print-pair.cjs
+

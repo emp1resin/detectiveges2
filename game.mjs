@@ -173,11 +173,19 @@ function start(r,p){
     for(const n of names){if(r.players.length===r.size)break;if(!r.players.some(x=>x.name===n))r.players.push(player(n,'',true));}
   }
   const deck=shuffle(ROLES.slice(0,r.size));r.players.forEach((v,i)=>{v.role=deck[i].id;v.intro=v.bot});
+  const humanPlayers=r.players.filter(member=>!member.bot);
+  const witness=humanPlayers.find(member=>roleOf(member).name==='Миша')||humanPlayers[0];
+  const readers=humanPlayers.filter(member=>member.id!==witness.id);
+  const reader=readers.find(member=>roleOf(member).name==='Лада')||readers[0];
+  r.printTeam={witness:witness.id,reader:reader.id};
+  grant(witness,['proofA','proofB']);
+  grant(reader,['proofMail']);
   r.startedAt=Date.now();giveRound(r,1);record(r,'Редакция собралась. Открыта первая пересылка.');
 }
 function checkReady(r){
   if(r.phase!=='round'||!active(r).every(p=>p.ready))return;
   r.proposal=null;r.attempts=0;
+  if(r.round===1&&r.printTeam)publicDocs(r,['proofA','proofB','proofMail']);
   if(r.round===3){r.phase='verdict';publicDocs(r,[...full,'veraTape','levTape']);record(r,'Вердикт. Семь архивных материалов и обе записи доступны всей редакции.');}
   else {r.phase='council';record(r,'Совет начался. Сформулируйте общий запрос.');}
 }
@@ -225,6 +233,15 @@ function setActive(r,p,state){
   if(!state){
     check(voters(r).length>1&&r.players.filter(x=>!x.active).length<2,'Сейчас оставайтесь в комнате: нужен ещё один активный участник.',409);
     p.active=false;p.ready=false;
+    if(r.round===1&&r.phase==='round'&&r.printTeam){
+      for(const [seat,owner] of Object.entries(r.printTeam)){
+        if(owner!==p.id)continue;
+        const refs=seat==='reader'?['proofMail']:['proofA','proofB'];
+        const substitute=voters(r).find(member=>!member.ready&&!Object.values(r.printTeam).includes(member.id));
+        if(substitute){r.printTeam[seat]=substitute.id;grant(substitute,refs);}
+        else publicDocs(r,refs);
+      }
+    }
     record(r,p.name+' сейчас на паузе.');
   } else {p.active=true;p.ready=false;grant(p,(roleOf(p).rounds[r.round-1]?.grant??[]).filter(id=>!deferred.has(id)));record(r,p.name+' снова в партии.');}
   assignCover(r);
@@ -326,6 +343,22 @@ export function act(r,p,b){
   }
   check(p.active,'Вы на паузе. Сначала вернитесь к работе.',409);
   if(b.type==='intro'){check(r.phase!=='lobby','Сначала организатор раздаёт роли.',409);p.intro=true;return {};}
+  if(b.type==='filePrint'){
+    check(r.phase==='round'&&r.round===1&&b.round===1&&p.intro&&!p.ready,'Первый ход уже закрыт.',409);
+    const seat=Object.keys(r.printTeam||{}).find(key=>r.printTeam[key]===p.id);
+    check(seat,'Это поручение находится у другого участника.',409);
+    const titles={proofA:'Оттиск А',proofB:'Оттиск Б',unknown:'Пока установить не удалось'};
+    const refs=seat==='reader'?['proofMail']:['proofA','proofB'];
+    const observation=requireText(b.text,450);
+    if(seat==='witness')check(Object.hasOwn(titles,b.choice),'Отметьте оттиск или сохраните сомнение.');
+    const text=seat==='reader'?'Письмо Егора. '+observation:'Сверка оттисков. '+titles[b.choice]+'. '+observation;
+    check(p.notes.length<100,'Блокнот заполнен.');
+    if(p.notes.some(note=>note.print&&note.text===text))return {};
+    const note={id:randomHex(8),text,refs,round:1,print:true};
+    p.notes.unshift(note);
+    deliver(r,p,{to:'board',refs,text,round:1});
+    return {};
+  }
   if(b.type==='note'){
     check(['round','council','verdict'].includes(r.phase),'Редакционные записи для этой партии закрыты.',409);
     const refs=checkedRefs(r,p,b.refs);check(refs.length,'Приложите материал.');check(p.notes.length<100,'Досье заполнено.');
@@ -383,6 +416,10 @@ export function summary(r,p){
   const me={id:p.id,name:p.name,active:p.active,intro:p.intro,ready:p.ready,goalClaim:p.goalClaim,recovery:p.restore,
     role:role?{name:role.name,age:role.age,job:role.job,intro:role.intro,secret:role.secret,goal:role.goal,goalByCouncil:role.id==='raya'}:null,
     task:role?role.rounds[r.round-1]:null,have:p.have,notes:p.notes,inbox:p.inbox,takeover:p.takeover.filter(x=>x.round===r.round)};
+  if(r.printTeam&&r.round===1&&started){
+    const seat=Object.keys(r.printTeam).find(key=>r.printTeam[key]===p.id);
+    if(seat)me.printWork={seat,peer:r.printTeam[seat==='reader'?'witness':'reader']};
+  }
   if(me.task){
     const peer=r.mode==='duo'?voters(r).find(other=>other.id!==p.id):null;
     me.task={zone:me.task.zone,prompt:me.task.prompt,onSite:me.task.onSite,alternative:me.task.alternative,

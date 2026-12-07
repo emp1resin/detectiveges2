@@ -104,14 +104,11 @@ setInterval(()=>{if(!document.hidden)sync();},1500);
 function briefRules() {
   return '<ol class="rules"><li>Назовите имя и профессию своего персонажа. Что рассказать о прошлом, решаете вы.</li><li>В каждом из трёх раундов у вас разные задания. Рассмотрите улику, поговорите с напарником и сохраните своё наблюдение. Любую находку можно снова открыть в досье.</li><li>После первых двух раундов решите вместе, что спросить у архива. Один игрок записывает вопрос, остальные читают его и подтверждают.</li><li>В конце назовите виновного и покажите, как улики это доказывают. Если доказательств мало, дело можно оставить открытым.</li></ol>';
 }
-function cover(form,duo){
-  return '<section class="case-cover"><div class="cover-type"><p class="cover-edition">'+(duo?'Детектив для двоих':'Детективная игра · ГЭС‑2')+'</p><h1>Десятая <span>фамилия</span></h1></div>'+
-    '<figure class="cover-still"><div class="still-crop"><img src="assets/dossier.webp" width="1254" height="1254" alt="Вера с листом в руке у студийного монитора. За ним справа виден чужой рукав."></div><figcaption>Вера Ланская на последней репетиции</figcaption></figure>'+
-    '<div class="cover-brief"><p>Тринадцать лет назад в титрах фильма о пожаре пропустили одну фамилию. Вчера режиссёр Вера Ланская собиралась её вернуть. На репетиции Веру столкнули. Она погибла.</p><p class="cover-question">Кто стоял рядом с Верой?</p></div>'+
-    '<div class="cover-entry">'+form+'</div></section>';
+function cover(form){
+  return '<section class="entry game-entry"><h1>Детективная игра</h1>'+form+'</section>';
 }
 function home(){
-  topbar.textContent='ГЭС‑2';
+  topbar.textContent='';
   const name=input('Ваше имя','name','required maxlength="32" autocomplete="given-name"');
   const error=homeError?'<p role="alert" class="error">'+escape(homeError)+'</p>':'';
   if(homeScreen==='return'){
@@ -121,18 +118,18 @@ function home(){
       (saved?'<p class="meta">Код подтверждения для организатора</p><p class="roomcode">'+escape(saved.pairing)+'</p>':'')+submit(saved?'Проверить подтверждение':'Получить код подтверждения')+error+'</form>'+(saved?button('Получить код заново','renew-return','quiet'):'')+button('К обычному входу','join','quiet'))+'</div>';
   }
   if(homeScreen==='join'&&args.get('room')&&code){
-    const entrance='<h2>Войти в комнату</h2><form class="form" data-form="join">'+(homeError?input('Код комнаты','code','required maxlength="6" value="'+escape(code)+'"'):'<input type="hidden" name="code" value="'+escape(code)+'">')+name+submit('Присоединиться')+error+'</form><p class="meta">Приглашение в комнату '+escape(code)+'</p>'+button('Вернуть свою роль','restore','quiet');
+    const entrance='<form class="form" data-form="join">'+(homeError?input('Код комнаты','code','required maxlength="6" value="'+escape(code)+'"'):'<input type="hidden" name="code" value="'+escape(code)+'">')+name+submit('Присоединиться')+error+'</form><p class="meta">Приглашение в комнату '+escape(code)+'</p>'+button('Вернуть свою роль','restore','quiet');
     return cover(entrance,false);
   }
   if(homeScreen==='quick'){
-    return cover('<form class="form" data-form="quick">'+name+submit('Начать расследование')+error+'</form><p class="meta">Откройте эту же ссылку на втором телефоне.</p>'+button('Вернуть свою роль','restore','quiet'),true);
+    return cover('<form class="form" data-form="quick">'+name+submit('Войти в комнату')+error+'</form><p class="meta">Откройте эту же ссылку на втором телефоне.</p>'+button('Вернуть свою роль','restore','quiet'),true);
   }
   if(homeScreen==='home'){
     const last=store('last');
-    return cover('<div class="row">'+button('Начать расследование','create','primary')+button('Войти по коду','join')+'</div><p class="meta">Для двоих дома или компании из 7–10 человек в ГЭС‑2.</p>'+(last&&store('access:'+last)?button('Вернуться в комнату '+last,'resume','quiet',last):''),false);
+    return cover('<div class="row">'+button('Создать комнату','create','primary')+button('Войти по коду','join')+'</div><p class="meta">Для двоих дома или компании из 7–10 человек в ГЭС‑2.</p>'+(last&&store('access:'+last)?button('Вернуться в комнату '+last,'resume','quiet',last):''),false);
   }
   const create=homeScreen==='create',recover=homeScreen==='restore';
-  return '<div class="entry">'+heading('Десятая фамилия',create?'Создать комнату':recover?'Вернуть свою роль':'Войти в комнату',recover?'Введите код комнаты и личный код из раздела «Моя роль» на прежнем устройстве. После входа здесь откроется ваше досье.':create?'Каждому понадобится свой телефон или браузер.':'На каждом устройстве укажите имя того, кто будет с него играть.')+
+  return '<div class="entry">'+heading('ГЭС‑2',create?'Создать комнату':recover?'Вернуть свою роль':'Войти в комнату',recover?'Введите код комнаты и личный код из раздела «Моя роль» на прежнем устройстве. После входа здесь откроется ваше досье.':create?'Каждому понадобится свой телефон или браузер.':'На каждом устройстве укажите имя того, кто будет с него играть.')+
     panel('<form class="form" data-form="'+homeScreen+'">'+(create?'':input('Код комнаты','code','required maxlength="6" autocapitalize="characters" spellcheck="false" value="'+escape(code)+'"'))+
     (recover?input('Личный код восстановления','recovery','required autocomplete="off" autocapitalize="characters" maxlength="16"'):name)+
     (create?'<label class="field">Как будете играть?<select name="mode"><option value="duo">Вдвоём</option><option value="company">Всей компанией</option></select></label><label class="field">Сколько ролей в деле?<select name="size">'+[7,8,9,10].map(n=>'<option>'+n+'</option>').join('')+'</select></label><p class="meta">В игре вдвоём за остальных персонажей отвечает архив. Решения принимаете вы двое.</p>':'')+
@@ -217,9 +214,40 @@ function handedOver(jobs){
   return jobs.map(t=>'<article class="record stack">'+(t.ownerName?'<h3>'+escape(t.ownerName)+'</h3>':'')+'<p class="meta">'+escape(t.zone)+'</p>'+paragraphs(t.prompt)+
     (t.onSite||t.alternative?'<details><summary>Как провести сверку</summary>'+paragraphs(t.onSite)+paragraphs(t.alternative)+'</details>':'')+'</article>').join('');
 }
+function printPage(d){
+  const mirrored=d.printSide==='A';
+  return '<figure class="print-proof"><div class="print-photo"><img src="assets/prospekt.jpg" alt="'+
+    (mirrored?'Оттиск А. Слева от окна лестничный марш, справа зелёный кран.':'Оттиск Б. Слева от окна зелёный кран, справа лестничный марш.')+
+    '"'+(mirrored?' class="print-reversed"':'')+'></div><figcaption><strong>'+escape(d.stamp)+'</strong><span>Строка под семейным портретом</span>«'+escape(d.credit)+'»</figcaption></figure>';
+}
+function printAttribution(){
+  const source=room.phase==='done'?' <a href="https://commons.wikimedia.org/wiki/File:GES-2_04.jpg" target="_blank" rel="noopener">Оригинал фотографии</a>.':'';
+  return '<details data-fold="print-credits"><summary>Об этих материалах</summary><p>Письма, макеты и вечер памяти придуманы для игры. Фото интерьера — <a href="https://www.mos.ru/" target="_blank" rel="noopener">Mos.ru</a>, 2021, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. Снимок кадрирован; один вариант отражён.'+source+'</p></details>';
+}
+function printAssignment(m){
+  const witness=m.printWork.seat==='witness',peer=person(m.printWork.peer);
+  const own=m.notes.find(n=>n.round===1&&n.print);
+  const other=room.boardNotes.find(n=>n.round===1&&n.from!==m.id&&n.refs?.some(ref=>['proofA','proofB','proofMail'].includes(ref)));
+  const question=witness?'Какой оттиск совпадает с залом?':'Что именно разрешил Егор?';
+  const introduction='<p>К вечеру памяти готовили буклет. Родным сказали, что Егор разрешил убрать имя матери из подписи к её портрету. Сохранились два оттиска одной страницы и ответ Егора.</p>';
+  const partner=peer?.active?'<p class="partner"><span>В паре с вами</span><strong>'+escape(peer.name)+'</strong></p>':'<p>Напарник на паузе. Его материалы доступны на общей доске.</p>';
+  const home=room.mode==='duo'?'<details data-fold="print-rehearsal"><summary>Проверяем дома</summary><p>Для домашней репетиции замените вид из зала контрольной фотографией. В очной партии сравните оттиски с самим Проспектом.</p><img class="photo" src="assets/prospekt.jpg" alt="Контрольный вид в сторону полукруглого остекления. Кран слева, марш справа."></details>':'';
+  const material=witness?'<p>На Проспекте повернитесь к полукруглому остеклению. Сверьте кран и белый лестничный марш с обоими оттисками. Как подписан портрет на той странице, которая совпала?</p>'+printPage(room.docs.proofA)+printPage(room.docs.proofB)+home+
+    '<details data-fold="print-closed"><summary>Если с вашей точки не видно</summary><p>Останьтесь на доступной части Проспекта и сместитесь вдоль прохода так, чтобы различить обе детали. Если одна закрыта, сохраните, что удалось увидеть, и отметьте сомнение.</p></details>':
+    '<p>У вас переписка, у напарника — оттиски. Найдите номер заказа в обоих источниках. Прочитайте ответ Егора и вместе установите, какая подпись осталась на согласованной странице.</p>'+evidenceBody('proofMail');
+  const choice=witness?'<label class="field">Какой вид совпал?<select name="choice" required><option value="">Выберите после сверки</option><option value="proofA">Оттиск А</option><option value="proofB">Оттиск Б</option><option value="unknown">Пока установить не удалось</option></select></label>':'';
+  const form='<form class="form" data-form="print" data-persist>'+choice+
+    area(witness?'По каким деталям это видно?':'Как письмо связано с оттисками и что из него следует?','text',true,450)+submit(own?'Передать уточнение':'Передать на общую доску')+'</form>';
+  const finding=other?'<section class="record"><h2>Запись напарника</h2>'+paragraphs(other.text)+sourceButtons(other.refs)+'</section>':'';
+  const saved=own?'<section class="record"><h2>Ваша запись на общей доске</h2>'+paragraphs(own.text)+'</section>':'';
+  const done=own?((peer?.active?'<input type="hidden" data-partner value="'+escape(peer.id)+'">':'')+button('Закончить ход','ready','primary')):'';
+  return progressLine()+heading('Раунд 1 · Буклет вечера памяти',question)+introduction+partner+material+finding+saved+
+    (own?'<details data-fold="print-edit"><summary>Уточнить наблюдение</summary>'+form+'</details>':form)+done+printAttribution();
+}
 function task(){
   const m=room.me,job=m.task,docs=Object.keys(room.docs);
   if(!m.active)return heading(stage(),'Вы на паузе','Коллеги продолжают расследование. После возвращения откроется текущий ход.')+button('Вернуться в партию','back','primary');
+  if(m.printWork&&!m.ready)return printAssignment(m);
   const grants=(job?.grant||[]).filter(id=>room.docs[id]);
   const refs=grants.length?grants:room.board.filter(id=>room.docs[id]).slice(-2);
   const own=m.notes.filter(n=>n.round===room.round);
@@ -341,6 +369,7 @@ function photoDesk(){
 }
 function evidenceBody(id,preview=false){
   const d=room.docs[id];
+  if(d.printSide)return printPage(d)+printAttribution();
   const voices=(room.voices||[]).filter(v=>v.doc===id);
   const audio=voices.length?'':sceneAudio(id,d.audio);
   if(d.image){
@@ -666,6 +695,10 @@ app.addEventListener('submit',async e=>{
   try{
     if(['quick','create','join','restore'].includes(mode))await admit(mode,values);
     if(mode==='return')await requestReturn(values);
+    if(mode==='print'){
+      const v=await action({type:'filePrint',text:values.text,choice:values.choice,round:1},{queue:true});
+      clearDraft(key);noteMsg=v.queued?'Наблюдение сохранено на телефоне. Доска обновится после подключения.':'Наблюдение и материалы на общей доске.';
+    }
     if(mode==='approve-return'){
       await action({type:'approveReturn',player:values.player,pairing:String(values.pairing||'').trim().toUpperCase()});
       noteMsg='Возвращение подтверждено. На новом телефоне нажмите «Проверить подтверждение».';
