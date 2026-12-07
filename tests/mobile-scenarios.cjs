@@ -149,8 +149,19 @@ async function run() {
       await send(p, '/api/rehearsals/' + code, () => submit(admission));
     }
     await h.getByText('В комнате 2 из 2', {exact: true}).waitFor();
+    let failNarrator=true;
+    await h.route('**/media/voice-01', async route=>{
+      if(failNarrator)await route.fulfill({status:503,body:'Повторите загрузку'});
+      else await route.fallback();
+    });
     await send(h, '/action', () => button(h, 'start').click());
     step = 'воспроизведение вступления на телефоне ведущего';
+    const retryNarrator=h.getByRole('button',{name:'Попробовать ещё раз',exact:true});
+    await retryNarrator.waitFor();
+    assert.equal(await h.locator('audio[data-media="voice-01"]').isVisible(),false);
+    failNarrator=false;
+    await retryNarrator.click();
+    await h.locator('audio[data-media="voice-01"]').waitFor({state:'visible'});
     const recordings = h.locator('audio[controls]');
     await recordings.nth(1).waitFor();
     assert.equal(await recordings.count(), 2, 'Во вводной доступны рассказчик и Егор');

@@ -203,6 +203,11 @@ body[data-screen="cover"] { background:var(--night); color:var(--light-ink); }
 body[data-screen="cover"] .masthead { display:none; }
 body[data-screen="cover"] .main { padding-block:clamp(1.5rem,5vw,4.5rem) 2rem; }
 body[data-screen="cover"] .shell { max-width:74rem; }
+body[data-screen="cover"] .game-entry .meta { color:#c2c2b9; }
+body[data-screen="cover"] .game-entry .quiet { color:var(--signal); }
+body[data-screen="cover"] .game-entry .primary { color:var(--night); background:var(--signal); }
+body[data-screen="cover"] .game-entry .primary:hover { background:#ffb6a0; }
+body[data-screen="cover"] :focus-visible { outline-color:var(--signal); }
 .case-cover { display:grid; grid-template-areas:"title" "still" "brief" "entry"; row-gap:1.05rem; }
 .cover-type { grid-area:title; }
 .cover-edition { color:var(--signal); font:600 .85rem/1.35 var(--mono); margin-bottom:.75rem; }

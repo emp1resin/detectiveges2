@@ -30,6 +30,13 @@ async function run(){
     for(const page of pages)await page.locator('form[data-form="print"]').waitFor();
     const scout=await pages[0].getByLabel('Какой вид совпал?').count()?pages[0]:pages[1];
     const reader=pages.find(page=>page!==scout);
+    for(const [player,phrase] of [[reader,'Из архива фильма'],[scout,'Ответ Егора в той же переписке']]){
+      await click(player,'Досье');
+      await player.getByLabel('Поиск по тексту и именам').fill(phrase);
+      await click(player,'Найти');
+      await player.getByText('Совпадений нет.',{exact:true}).waitFor();
+      await click(player,'Мой ход');
+    }
     assert.equal(await reader.locator('.print-proof').count(),0);
     assert.equal(await scout.getByText('Ответ Егора в той же переписке.',{exact:false}).count(),0);
     await scout.locator('.print-proof img[src]').first().evaluate(el=>el.decode());
