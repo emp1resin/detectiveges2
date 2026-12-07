@@ -138,7 +138,10 @@ function issueInspection(r,n){
   if(!r.printTeam||!inspectionRefs[n])return;
   const eligible=voters(r);
   const previous=r.inspectionTeam||r.printTeam;
-  const next=eligible.filter(p=>!Object.values(previous).includes(p.id));
+  const unused=eligible.filter(p=>!Object.values(previous).includes(p.id));
+  // Give a third pair a turn in larger groups before anyone repeats.
+  const firstPair=Object.values(r.printTeam);
+  const next=[...unused.filter(p=>!firstPair.includes(p.id)),...unused.filter(p=>firstPair.includes(p.id))];
   for(const id of [previous.reader,previous.witness]){
     const p=eligible.find(player=>player.id===id);
     if(p)next.push(p);

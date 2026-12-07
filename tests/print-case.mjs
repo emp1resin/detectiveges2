@@ -45,6 +45,7 @@ for(const size of [7,8,9,10]){
     assert.ok(reporter.inbox[0].refs.includes('printRun'));
     endRound(r);askCouncil(r,'Нужен непрерывный общий план.');
     const reader=owner('reader'),scout=owner('witness');
+    assert.ok(!firstTeam.has(reader.id)&&!firstTeam.has(scout.id));
     assert.ok(summary(r,scout).docs.cueMark);
     assert.equal(summary(r,scout).docs.strip1,undefined);
     const request={type:'fileInspection',round:3,text:'Проверим, кто за столом.',choice:'first'};
