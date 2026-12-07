@@ -1,5 +1,8 @@
 'use strict';
 const app=document.querySelector('#app'),topbar=document.querySelector('#top'),toast=document.querySelector('#toast');
+// The published entry uses a base URL for assets. Keep the invitation when skipping to the game.
+const skipLink=document.querySelector('a.skip');
+if(skipLink)skipLink.href=location.pathname+location.search+'#app';
 const args=new URLSearchParams(location.search);
 const requestedDuo=(args.get('duo')||'').trim().toUpperCase();
 const quickCode=/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/.test(requestedDuo)?requestedDuo:'';

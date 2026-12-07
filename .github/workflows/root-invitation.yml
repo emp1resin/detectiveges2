@@ -1,0 +1,32 @@
+name: Check the published root invitation
+on:
+  push:
+    branches: [qa/proverka-vhoda-7-dekabrya]
+    paths: ['.github/workflows/root-invitation.yml']
+permissions:
+  contents: read
+jobs:
+  phones:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --no-save --ignore-scripts playwright@1.58.2
+      - run: npx --no-install playwright install --with-deps chromium webkit
+      - name: Play a fresh room from the root and check the unused invitation
+        env:
+          QUEST_URL: https://emp1resin.github.io/detectiveges2/
+          QUEST_SERVICE: https://detectiveges2-rooms.r-ahunzanof.workers.dev
+          QA_HOST_ENGINE: ${{ matrix.host }}
+        run: |
+          if [[ "$QA_HOST_ENGINE" == chromium ]]; then export QA_GUEST_ENGINE=webkit; else export QA_GUEST_ENGINE=chromium; fi
+          export QA_CASE="$QA_HOST_ENGINE-host"
+          node tests/print-pair.cjs
+          node tests/mobile-scenarios.cjs

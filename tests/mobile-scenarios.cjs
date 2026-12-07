@@ -139,6 +139,9 @@ async function run() {
         const response = await device.goto(handoff.href);
         assert.ok(response && response.ok());
         await form(device, 'quick').locator('[name="name"]').waitFor();
+        const skipTarget=new URL(await device.locator('a.skip').evaluate(link=>link.href));
+        assert.equal(skipTarget.searchParams.get('duo'),handoffCode);
+        assert.equal(skipTarget.pathname,handoff.pathname);
       }
       console.log('Ссылка для двух телефонов открывает форму имени. Оба места оставлены свободными.');
     }
