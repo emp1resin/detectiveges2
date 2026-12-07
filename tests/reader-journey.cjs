@@ -63,8 +63,11 @@ async function run(){
     const url=new URL(process.env.QUEST_URL), alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     url.searchParams.set('duo',Array.from({length:6},()=>alphabet[randomInt(alphabet.length)]).join(''));
     for(const [i,p] of pages.entries()){
-      await p.goto(url.href);await p.getByLabel('Как тебя зовут?').fill(['Ия','Саша'][i]);
-      await click(p,'Войти в репетицию');await p.getByRole('heading',{name:'Кто уже здесь'}).waitFor();
+      await p.goto(url.href);
+      await p.getByRole('heading',{name:'Десятая фамилия',exact:true}).waitFor();
+      assert.doesNotMatch(await p.locator('body').innerText(),/Перекат|Войти в редакцию/u);
+      await p.getByLabel('Ваше имя').fill(['Ия','Саша'][i]);
+      await click(p,'Начать расследование');await p.getByRole('heading',{name:'Кто уже здесь'}).waitFor();
     }
     await click(a,'Раздать роли');
     for(const p of pages){
@@ -74,6 +77,9 @@ async function run(){
       else await click(p,'Открыть первое поручение');
     }
     await source(a,'Пересылка перед выпуском').click();
+    assert.equal(await a.getByText('Слова отправителя:',{exact:false}).first().isVisible(),false);
+    const senderCopy=await openFold(a,'Что написал отправитель');
+    await senderCopy.getByText(/Рядом с Верой/).waitFor();
     await click(a,'Показать снимки без подписи');
     await click(a,'Нижний снимок');
     assert.equal(await button(a,'Нижний снимок').getAttribute('aria-pressed'),'true');
@@ -97,10 +103,10 @@ async function run(){
     await b.getByLabel('Сообщение или вопрос (по желанию)').fill('Попрошу у архива, откуда взялась подпись.');
     await click(b,'Отправить копию');
     await writeTurn(b,'Лицо закрыто. Имя есть только в подписи.');
-    await click(a,'Завершить сверку');
-    await a.getByRole('heading',{name:'Сверка закончена'}).waitFor();
+    await click(a,'Закончить ход');
+    await a.getByRole('heading',{name:'Вы закончили ход'}).waitFor();
     await a.getByText(/Свой ход заканчивает Саша/).waitFor();
-    await click(b,'Завершить сверку');
+    await click(b,'Закончить ход');
     await council(pages,'За что заплатили Егору? Можно увидеть целую расписку?');
     for(const p of pages){
       const answer=await openFold(p,'Ответ на вопрос совета');
@@ -108,7 +114,7 @@ async function run(){
       await p.getByText(/За право однократной публикации/, {exact:false}).first().waitFor();
       await writeTurn(p,'В расписке речь об одном тираже портрета. Назначение платежа можно процитировать.');
     }
-    for(const p of pages)await click(p,'Завершить сверку');
+    for(const p of pages)await click(p,'Закончить ход');
     await council(pages,'Хотим непрерывный общий план, в том числе время до падения.');
     for(const p of pages){
       const answer=await openFold(p,'Ответ на вопрос совета');
@@ -120,10 +126,14 @@ async function run(){
     await click(a,'Отправить запрос');
     await a.getByRole('heading',{name:'Ответ архива',exact:true}).waitFor();
     await source(a,'Две полосы портретной камеры').click();
-    await a.getByRole('table',{name:'Опись портретной камеры'}).waitFor();
+    const seating=a.getByRole('table',{name:'Опись портретной камеры'});
+    await seating.waitFor();
+    await click(a,'Дубль 1');assert.equal(await seating.getByText('Инга Ракитина').isVisible(),true);assert.equal(await seating.getByText('Егор Синицын').count(),0);
+    await click(a,'Дубль 2');assert.equal(await seating.getByText('Егор Синицын').isVisible(),true);assert.equal(await seating.getByText('Инга Ракитина').count(),0);
+    await click(a,'Оба дубля');assert.equal(await seating.locator('tbody tr').count(),2);
     for(const p of pages)await writeTurn(p,'По одной камере видим событие, по другой проверим лица за столом.');
-    for(const p of pages)await click(p,'Завершить сверку');
-    await a.getByRole('heading',{name:'Вердикт редакции'}).waitFor();
+    for(const p of pages)await click(p,'Закончить ход');
+    await a.getByRole('heading',{name:'Кто виновен?'}).waitFor();
     const who='Это сделала Инга Ракитина.';
     await a.getByLabel('Кто, по-вашему, виновен?').fill(who);
     await click(a,'Открыть материал Лист съёмки · обе стороны');

@@ -110,7 +110,7 @@ async function sameInvitation(h, g, startUrl, playwright) {
     const {room} = await result.json();
     assert.equal(room.code, code);
     if (actor === h) {
-      await actor.page.getByRole('heading', {name: 'Собирается редакция'}).waitFor();
+      await actor.page.getByRole('heading', {name: 'Участники игры'}).waitFor();
       await h.context.close();
       h.context = null;
     } else {
@@ -141,7 +141,7 @@ async function admission(h, g, startUrl, quick) {
   assert.equal(created.me.name, h.name);
   assert.match(created.code, /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/);
   h.code = g.code = created.code;
-  await p.getByRole('heading', {name: 'Собирается редакция', exact: true}).waitFor();
+  await p.getByRole('heading', {name: 'Участники игры', exact: true}).waitFor();
   assert.ok(await action(p, 'start').isDisabled());
   const invite = await copiedInvitation(p);
   assert.equal(invite.searchParams.get('room'), h.code);
@@ -411,7 +411,7 @@ async function runCase(engine, root, site, playwright) {
 
     step = 'советы и архив';
     await approve(actors, {text: solve ? 'Кто звучит на этой фонограмме?' : 'За что Егор получил деньги?'}, ['collage']);
-    await Promise.all(actors.map(a => a.page.getByRole('heading', {name: 'Что подтверждает оригинал?', exact: true}).waitFor()));
+    await Promise.all(actors.map(a => a.page.locator('header .kicker').filter({hasText:/^Раунд 2 из 3/}).waitFor()));
     await action(g.page, 'ask').click();
     const request = form(g.page, 'ask');
     await request.locator('[name="text"]').fill('За что Егор получил деньги по расписке?');
@@ -421,7 +421,7 @@ async function runCase(engine, root, site, playwright) {
     await listen(g, 'veraTape', 'vera.wav', 5.0, 'Список тогда утвердила я');
     await finishRound(actors, ['Проверим, кто был виден у стола.', 'Есть разница между голосом и присутствием в кадре.']);
     await approve(actors, {text: solve ? 'Пришлите непрерывный общий план.' : 'Кто был за столом на полосах портретной камеры?'}, ['collage']);
-    await Promise.all(actors.map(a => a.page.getByRole('heading', {name: 'Кто где был?', exact: true}).waitFor()));
+    await Promise.all(actors.map(a => a.page.locator('header .kicker').filter({hasText:/^Раунд 3 из 3/}).waitFor()));
     await listen(h, 'levTape', 'lev.wav', 5.9, 'Я смонтировал титры');
     await finishRound(actors, ['Сравним две полосы с полным листом съёмки.', 'Отметка времени встречается в обоих дублях.']);
 

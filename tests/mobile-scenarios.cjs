@@ -300,7 +300,7 @@ async function run() {
     console.log('После чужого хода, ошибки отправки и перезапуска фото дошло с прежней подписью и тем же номером отправки.');
     step = 'сопоставление двух улик и пересылка записи с обоими источниками';
     await tab(replacement, 'board');
-    await button(replacement.locator('.archive-catalog'), 'doc', 'collage').click();
+    await button(replacement.locator('.archive-catalog > .sources'), 'doc', 'collage').click();
     const fold = replacement.locator('details[data-fold="compare"]');
     await fold.locator('summary').click();
     const compare = form(replacement, 'compare');

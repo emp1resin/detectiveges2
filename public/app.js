@@ -40,8 +40,8 @@ function endRequest(){
 }
 function notify(s){toast.textContent=s;toast.className='notice';clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>{toast.textContent='';toast.className='';},4400);}
 const person=id=>room?.players.find(p=>p.id===id);
-const who=id=>id==='archive'?'Архив редакции':person(id)?.name||'Редакция';
-const stage=()=>room.phase==='lobby'?'Сбор редакции':room.phase==='verdict'?'Общий вердикт':room.phase==='done'?'Разбор дела':(room.phase==='council'?'Совет ':'Раунд ')+room.round;
+const who=id=>id==='archive'?'Архив дела':person(id)?.name||'Команда';
+const stage=()=>room.phase==='lobby'?'Сбор игроков':room.phase==='verdict'?'Общий вердикт':room.phase==='done'?'Разбор дела':(room.phase==='council'?'Совет ':'Раунд ')+room.round;
 function legacyKey(f){return (code||'start')+':'+(room?.round||0)+':'+f.dataset.form+':'+(view?.id||'');}
 function keyForm(f){return legacyKey(f)+':'+(room?.me.id||'')+':'+(view?.note||view?.replyId||'');}
 function saveForm(f){if(!f?.hasAttribute('data-persist'))return;const obj={};for(const e of f.elements){if(!e.name||e.type==='file')continue;if(e.type==='checkbox'){if(!obj[e.name])obj[e.name]=[];if(e.checked)obj[e.name].push(e.value);}else obj[e.name]=e.value;}store('draft:'+keyForm(f),JSON.stringify(obj));}
@@ -102,12 +102,17 @@ addEventListener('pageshow',e=>{if(e.persisted)sync(true);});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pollController?.abort();else sync();});
 setInterval(()=>{if(!document.hidden)sync();},1500);
 function briefRules() {
-  return '<ol class="rules"><li>В начале прочитайте свою роль. Назовите вслух имя персонажа и его профессию. Личное воспоминание можно оставить при себе.</li><li>В каждом раунде у вас своё поручение. Сравните находки с коллегой и запишите наблюдение в личное досье. Там же можно передать копию материала.</li><li>Когда все участники отметятся, откроется совет. Один человек запишет общий вопрос, остальные прочтут его на своих экранах.</li><li>После третьего раунда подайте версию с доказательствами. Баллы зависят от того, как вы её обосновали. Личная задача считается отдельно.</li></ol>';
+  return '<ol class="rules"><li>Назовите имя и профессию своего персонажа. Что рассказать о прошлом, решаете вы.</li><li>В каждом из трёх раундов у вас разные задания. Рассмотрите улику, поговорите с напарником и сохраните своё наблюдение. Любую находку можно снова открыть в досье.</li><li>После первых двух раундов решите вместе, что спросить у архива. Один игрок записывает вопрос, остальные читают его и подтверждают.</li><li>В конце назовите виновного и покажите, как улики это доказывают. Если доказательств мало, дело можно оставить открытым.</li></ol>';
 }
-const caseImage='<figure class="hero-art"><img src="assets/dossier.webp" width="1254" height="1254" alt="На верхнем снимке двое с листами у микрофона. На нижнем женщина держит лист за монитором."><figcaption>Два снимка из утренней пересылки</figcaption></figure>';
+function cover(form,duo){
+  return '<section class="case-cover"><div class="cover-type"><p class="cover-edition">'+(duo?'Детектив для двоих':'Детективная игра · ГЭС‑2')+'</p><h1>Десятая <span>фамилия</span></h1></div>'+
+    '<figure class="cover-still"><div class="still-crop"><img src="assets/dossier.webp" width="1254" height="1254" alt="Вера с листом в руке у студийного монитора. За ним справа виден чужой рукав."></div><figcaption>Вера Ланская на последней репетиции</figcaption></figure>'+
+    '<div class="cover-brief"><p>Тринадцать лет назад в титрах фильма о пожаре пропустили одну фамилию. Вчера режиссёр Вера Ланская собиралась её вернуть. На репетиции Веру столкнули. Она погибла.</p><p class="cover-question">Кто стоял рядом с Верой?</p></div>'+
+    '<div class="cover-entry">'+form+'</div></section>';
+}
 function home(){
-  topbar.textContent='ГЭС‑2 · открытое дело';
-  const name=input('Как тебя зовут?','name','required maxlength="32" autocomplete="given-name"');
+  topbar.textContent='ГЭС‑2';
+  const name=input('Ваше имя','name','required maxlength="32" autocomplete="given-name"');
   const error=homeError?'<p role="alert" class="error">'+escape(homeError)+'</p>':'';
   if(homeScreen==='return'){
     const saved=returnRequest;
@@ -115,41 +120,47 @@ function home(){
       panel('<form class="form" data-form="return">'+input('Код комнаты','code','required maxlength="6" autocapitalize="characters" spellcheck="false" value="'+escape(saved?.code||code)+'" '+(saved?'readonly':''))+input('Имя в этой комнате','name','required maxlength="32" value="'+escape(saved?.name||'')+'" '+(saved?'readonly':''))+
       (saved?'<p class="meta">Код подтверждения для организатора</p><p class="roomcode">'+escape(saved.pairing)+'</p>':'')+submit(saved?'Проверить подтверждение':'Получить код подтверждения')+error+'</form>'+(saved?button('Получить код заново','renew-return','quiet'):'')+button('К обычному входу','join','quiet'))+'</div>';
   }
+  if(homeScreen==='join'&&args.get('room')&&code){
+    const entrance='<h2>Войти в комнату</h2><form class="form" data-form="join">'+(homeError?input('Код комнаты','code','required maxlength="6" value="'+escape(code)+'"'):'<input type="hidden" name="code" value="'+escape(code)+'">')+name+submit('Присоединиться')+error+'</form><p class="meta">Приглашение в комнату '+escape(code)+'</p>'+button('Вернуть свою роль','restore','quiet');
+    return cover(entrance,false);
+  }
   if(homeScreen==='quick'){
-    return '<div class="opening"><div class="stack">'+heading('Детектив для двоих · 3 раунда','Десятая фамилия','Вчера на репетиции погибла режиссёр Вера Ланская. Сегодня в редакцию прислали два снимка и написали, что рядом с ней был Егор. До вечернего эфира вам вдвоём предстоит проверить эту подпись.')+
-      '<section class="admission stack"><h2>Войти в редакцию</h2><form class="form" data-form="quick">'+name+submit('Войти в репетицию')+error+'</form><p class="meta">Откройте эту же ссылку на втором телефоне. Когда появятся оба имени, первый игрок раздаст роли.</p>'+button('Вернуть свою роль','restore','quiet')+'</section></div>'+caseImage+'</div>';
+    return cover('<form class="form" data-form="quick">'+name+submit('Начать расследование')+error+'</form><p class="meta">Откройте эту же ссылку на втором телефоне.</p>'+button('Вернуть свою роль','restore','quiet'),true);
   }
   if(homeScreen==='home'){
     const last=store('last');
-    return '<div class="opening"><div class="hero-copy">'+heading('Детектив в ГЭС‑2 · 3 раунда','Десятая фамилия','В титрах фильма о пожаре девять фамилий. Погибли десять человек. Вчера режиссёр собиралась вернуть пропущенное имя. Во время репетиции она погибла.')+
-      '<p>Вы работаете в редакции «Перекат». До вечернего выпуска выясните, кто был рядом с Верой, и решите, какие доказательства готовы опубликовать.</p><div class="row">'+button('Создать комнату','create','primary')+button('Войти по коду','join')+'</div><p class="meta">Для компании из 7–10 игроков или для репетиции вдвоём.</p>'+(last&&store('access:'+last)?button('Вернуться в комнату '+last,'resume','quiet',last):'')+'</div>'+caseImage+'</div>';
+    return cover('<div class="row">'+button('Начать расследование','create','primary')+button('Войти по коду','join')+'</div><p class="meta">Для двоих дома или компании из 7–10 человек в ГЭС‑2.</p>'+(last&&store('access:'+last)?button('Вернуться в комнату '+last,'resume','quiet',last):''),false);
   }
   const create=homeScreen==='create',recover=homeScreen==='restore';
   return '<div class="entry">'+heading('Десятая фамилия',create?'Создать комнату':recover?'Вернуть свою роль':'Войти в комнату',recover?'Введите код комнаты и личный код из раздела «Моя роль» на прежнем устройстве. После входа здесь откроется ваше досье.':create?'Каждому понадобится свой телефон или браузер.':'На каждом устройстве укажите имя того, кто будет с него играть.')+
     panel('<form class="form" data-form="'+homeScreen+'">'+(create?'':input('Код комнаты','code','required maxlength="6" autocapitalize="characters" spellcheck="false" value="'+escape(code)+'"'))+
     (recover?input('Личный код восстановления','recovery','required autocomplete="off" autocapitalize="characters" maxlength="16"'):name)+
-    (create?'<label class="field">Как будете играть?<select name="mode"><option value="duo">Вдвоём, с учебными коллегами</option><option value="company">Всей компанией</option></select></label><label class="field">Сколько ролей в деле?<select name="size">'+[7,8,9,10].map(n=>'<option>'+n+'</option>').join('')+'</select></label><p class="meta">В репетиции два места ваши. Остальных коллег играет архив. На советы выходите вдвоём.</p>':'')+
+    (create?'<label class="field">Как будете играть?<select name="mode"><option value="duo">Вдвоём</option><option value="company">Всей компанией</option></select></label><label class="field">Сколько ролей в деле?<select name="size">'+[7,8,9,10].map(n=>'<option>'+n+'</option>').join('')+'</select></label><p class="meta">В игре вдвоём за остальных персонажей отвечает архив. Решения принимаете вы двое.</p>':'')+
     submit(create?'Открыть комнату':recover?'Восстановить роль':'Войти')+error+'</form>'+(!create&&!recover?button('Вернуть свою роль','restore','quiet'):'')+(recover?button('Помощь организатора','return','secondary'):'')+button('Назад','home','quiet'))+'</div>';
 }
 function lobby(){
   const target=room.mode==='duo'?2:room.size, filled=room.players.length===target, host=room.host===room.me.id;
   const instruction=filled?(host?'Все на месте. Раздайте роли — у каждого откроется своя карточка.':'Все на месте. Дождитесь раздачи ролей на этом экране.'):(host?'Передайте приглашение остальным. Их имена появятся здесь после входа.':'Вы в комнате. Здесь появится ваша роль, когда организатор начнёт игру.');
   const controls=host?button(filled?'Раздать роли':'Ждём участников','start','primary','',filled?'':'disabled'):'';
-  return heading('Комната '+code,'Собирается редакция',instruction)+'<div class="spread">'+
+  return heading('Комната '+code,'Участники игры',instruction)+'<div class="spread">'+
     panel('<p class="kicker">В комнате '+room.players.length+' из '+target+'</p><h2>Кто уже здесь</h2><ul class="roster">'+room.players.map(p=>'<li><span>'+escape(p.name)+(p.id===room.me.id?' · вы':'')+'</span>'+(p.id===room.host?'<small>организатор</small>':'')+'</li>').join('')+'</ul>'+(room.mode==='company'?'<p class="meta">С раздачи ролей начнётся отсчёт. На 80-й минуте откроется вердикт. К 87-й минуте команде нужно утвердить протокол.</p>':'')+controls+assistReturn(),'lead-panel')+
-    panel('<h2>Приглашение</h2><label class="field">'+(room.mode==='duo'?'Ссылка для второго устройства':'Ссылка для участников')+'<input type="text" inputmode="url" readonly value="'+escape(invite())+'" data-link></label>'+button('Скопировать ссылку','copy','secondary')+'<p class="meta">Код входа <strong class="code">'+escape(code)+'</strong>. '+(room.mode==='duo'?'После раздачи у вас будет '+(room.size-2)+' учебных коллег.':'На каждом устройстве — одна роль.')+'</p>'+(globalThis.questFetch?'<p class="meta">Можно закрыть вкладку и вернуться по приглашению.</p>':'')+recoveryDetails(),'sidebar')+'</div>';
+    panel('<h2>Приглашение</h2><label class="field">'+(room.mode==='duo'?'Ссылка для второго устройства':'Ссылка для участников')+'<input type="text" inputmode="url" readonly value="'+escape(invite())+'" data-link></label>'+button('Скопировать ссылку','copy','secondary')+'<p class="meta">Код входа <strong class="code">'+escape(code)+'</strong>. '+(room.mode==='duo'?'Остальные роли ведёт игра: '+(room.size-2)+'.':'На каждом устройстве — одна роль.')+'</p>'+(globalThis.questFetch?'<p class="meta">Можно закрыть вкладку и вернуться по приглашению.</p>':'')+recoveryDetails(),'sidebar')+'</div>';
 }
 function tabnav(){
   const tabs=[['main',room.phase==='done'?'Итог':'Мой ход'],['board','Досье'],['role','Моя роль']];
   return '<nav class="tabs" aria-label="Игра">'+tabs.map(([id,label])=>button(label,'tab','tab '+(tab===id?'selected':''),id,'aria-pressed="'+(tab===id)+'"')).join('')+'</nav>';
 }
+const yearForms=new Intl.PluralRules('ru');
+function ageOf(n){return n+' '+({one:'год',few:'года',many:'лет',other:'лет'}[yearForms.select(n)]);}
 const titleOf=id=>room.docs[id]?.title||'Материал';
 function sourceButtons(ids){
   return '<div class="sources">'+ids.filter(id=>room.docs[id]).map(id=>{
     const d=room.docs[id];
     const sound=d.audio||(room.voices||[]).some(v=>v.doc===id&&globalThis.questVoices?.[v.id]);
     const kind=d.kind+(sound?' · можно послушать':'');
-    return '<button type="button" class="source" data-act="doc" data-val="'+escape(id)+'" aria-label="'+escape(d.title+' · '+kind)+'"><span class="source-name">'+escape(d.title)+'</span><span class="source-kind">'+escape(kind)+'</span><span class="source-arrow" aria-hidden="true">↗</span></button>';
+    const number=(d.stamp||'').match(/^У\d+/u)?.[0];
+    const mark=d.image?'<span class="source-shot" aria-hidden="true"></span>':'<span class="source-mark" aria-hidden="true">'+escape(number||(sound?'♪':d.photo?'Фото':'Лист'))+'</span>';
+    return '<button type="button" class="source" data-act="doc" data-val="'+escape(id)+'" aria-label="'+escape(d.title+' · '+kind)+'">'+mark+'<span class="source-name">'+escape(d.title)+'</span><span class="source-kind">'+escape(kind)+'</span><span class="source-arrow" aria-hidden="true">↗</span></button>';
   }).join('')+'</div>';
 }
 function refSelect(ids,def){return '<label class="field">Материал<select name="ref">'+ids.filter(id=>room.docs[id]).map(id=>'<option value="'+escape(id)+'" '+(id===def?'selected':'')+'>'+escape(titleOf(id))+'</option>').join('')+'</select></label>';}
@@ -165,17 +176,31 @@ function sceneAudio(id, fallback){
 function introduction(replay=false){
   const r=room.me.role;
   const sound=(id,title,line)=>'<section class="brief-record"><h3>'+title+'</h3>'+sceneAudio(id)+'<details data-fold="transcript-'+id+'"><summary>Прочитать текст</summary>'+paragraphs(line)+'</details></section>';
-  const brief='<article class="panel lead-panel stack"><h2>Что случилось</h2><p>Вера готовила поправку к фильму о пожаре. На репетиции она погибла. Подпись к двум кадрам указывает на Егора. Вы решаете, что о его участии редакция может сказать в эфире.</p><p class="meta">Если сидите рядом, включите записи на одном телефоне. Обе можно и прочитать.</p>'+
-    sound('01','Задание редакции',room.intro.narrator)+sound('02','Сообщение Егора',room.intro.egor)+'</article>';
-  const role=panel('<p class="kicker">Ваша роль</p><h2>'+escape(r.name)+'</h2><p class="byline">'+escape(r.age)+' · '+escape(r.job)+'</p><p>Представьтесь коллегам своими словами.</p><blockquote class="quote">'+escape(r.intro)+'</blockquote><details data-fold="intro-private"><summary>Только вам · воспоминание и личное задание</summary>'+paragraphs(r.secret)+'<h3>Ваша задача</h3>'+paragraphs(r.goal)+'</details>'+button('Открыть первое поручение','intro','primary'),'role-sheet');
-  return (replay?button('Назад','close','quiet'):'')+heading('Вводная','Перед вечерним выпуском')+'<div class="spread">'+brief+(replay?'':role)+'</div><details class="fold" data-fold="rules"><summary>Как играть</summary>'+briefRules()+'</details>';
+  const brief='<section class="witness-tapes stack"><h2>Что случилось на репетиции</h2><p>Утром несколько человек переслали Егору одни и те же снимки. Под ними стояло его имя.</p>'+
+    sound('01','Рассказчик · гибель Веры',room.intro.narrator)+sound('02','Сообщение Егора',room.intro.egor)+'</section>';
+  if(replay)return button('Назад','close','quiet')+heading('Дело о гибели Веры Ланской','Первые свидетельства')+brief;
+  const role='<article class="role-intro"><p class="kicker">Ваша роль</p><h1>'+escape(r.name)+'</h1><p class="role-occupation">'+escape(r.job)+' · '+escape(ageOf(r.age))+'</p><blockquote>'+escape(r.intro)+'</blockquote>'+
+    '<details data-fold="intro-private"><summary>Только вам · воспоминание и личное задание</summary>'+paragraphs(r.secret)+'<h3>Ваша задача</h3>'+paragraphs(r.goal)+'</details></article>';
+  return '<div class="brief-layout"><div class="brief-lead">'+role+'<p class="meet-line">Представьтесь друг другу. Достаточно имени персонажа и того, кем он работал.</p>'+button('Открыть первое поручение','intro','primary')+'</div>'+brief+'</div><details class="fold" data-fold="rules"><summary>Как играть</summary>'+briefRules()+'</details>';
 }
 function messages(items,canReply=false){
   if(!items.length)return '<p class="meta">Здесь появятся переданные вам материалы и записи.</p>';
   return '<div class="thread">'+items.map(n=>'<article class="record stack"><p class="meta">'+escape(who(n.from))+' · Раунд '+n.round+'</p>'+(n.text?paragraphs(n.text):'')+sourceButtons(n.refs||[])+
     (canReply&&room.me.active&&room.phase!=='done'&&person(n.from)?.active?button('Ответить отправителю','reply-to','quiet',n.id):'')+'</article>').join('')+'</div>';
 }
-const roundTitles=['Откуда взялось обвинение?','Что подтверждает оригинал?','Кто где был?'];
+// Titles name the question on this player's assignment. They contain no answer.
+const taskTitles={
+  'Ася':['Что попало в каждую камеру?','Выполнили ли просьбу Веры?','Который час был в студии?'],
+  'Тимур':['Что слышно в двух записях?','С какой секунды искать звук?','Когда прозвучал крик?'],
+  'Надя':['О чём спрашивали Льва?','Кому предназначались деньги?','Чьё это время — часов или камеры?'],
+  'Миша':['Кого видно за монитором?','Что осталось за краем кадра?','Что обрезали на снимке Веры?'],
+  'Лада':['О чём ещё спросить свидетеля?','За что расписался Егор?','Чем проверить слова свидетеля?'],
+  'Давид':['Что закрыто сгибом расписки?','Кому перечислили деньги?','Речь об одном платеже или о двух?'],
+  'Рая':['Что семье до сих пор не объяснили?','Что ответить Егору?','Кто распорядился деньгами?'],
+  'Пётр':['Что разрешил Егор своей подписью?','Можно ли снова напечатать портрет?','Что именно подписал Егор?'],
+  'Женя':['Кого вы узнали без подписи?','Как найти целый кадр?','В каком дубле появился этот кадр?'],
+  'Костя':['Как подписать эти два снимка?','Какой кадр попросить у архива?','За какие имена вы можете поручиться?']
+};
 function progressLine(){
   const n=room.round||1;
   return '<div class="round-progress" aria-label="Раунд '+n+' из 3">'+[1,2,3].map(i=>'<span class="'+(i<n?'finished':i===n?'current':'')+'"></span>').join('')+'</div>';
@@ -186,7 +211,7 @@ function readiness(){
 }
 function teamList(){
   const others=room.players.filter(p=>p.id!==room.me.id);
-  return '<details data-fold="team"><summary>Кто в редакции</summary><ul class="roster">'+others.map(p=>'<li><span><strong>'+escape(p.name)+'</strong><br>'+escape(p.role.job)+'</span><small>'+(p.bot?'учебный коллега':!p.active?'на паузе':'')+'</small></li>').join('')+'</ul></details>';
+  return '<details data-fold="team"><summary>Игроки и их профессии</summary><ul class="roster">'+others.map(p=>'<li><span><strong>'+escape(p.name)+'</strong><br>'+escape(p.role.job)+'</span><small>'+(p.bot?'роль ведёт игра':!p.active?'на паузе':'')+'</small></li>').join('')+'</ul></details>';
 }
 function handedOver(jobs){
   return jobs.map(t=>'<article class="record stack">'+(t.ownerName?'<h3>'+escape(t.ownerName)+'</h3>':'')+'<p class="meta">'+escape(t.zone)+'</p>'+paragraphs(t.prompt)+
@@ -199,33 +224,33 @@ function task(){
   const refs=grants.length?grants:room.board.filter(id=>room.docs[id]).slice(-2);
   const own=m.notes.filter(n=>n.round===room.round);
   const partner=job.partner?.name;
-  const prompt='<h2>Моё поручение</h2>'+paragraphs(job.prompt);
+  const prompt='<div class="task-prompt"><h2>Моё поручение</h2>'+paragraphs(job.prompt)+'</div>';
   const place='<p class="location"><span>Где</span> '+escape(job.zone)+'</p>';
   const site=job.onSite?paragraphs(job.onSite):'';
   const fallback=job.alternative||'Сядьте рядом с коллегой и откройте материалы на двух экранах. Прочитайте друг другу по одной детали, затем проверьте, о каком моменте говорит каждый.';
-  const companion=partner?'<p class="partner"><span>С кем</span> '+escape(partner)+'</p>':'';
-  const materials=refs.length?'<div class="stack compact"><h3>Материалы к поручению</h3>'+sourceButtons(refs)+'</div>':'';
+  const companion=partner?'<p class="partner"><span>Ваш напарник</span><strong>'+escape(partner)+'</strong></p>':room.mode==='company'&&room.players.some(p=>p.active&&!p.bot&&p.id!==m.id)?'<p class="partner"><span>С кем</span>Выберите участника для сверки. Ориентируйтесь на его профессию.</p>':'';
+  const materials=refs.length?'<div class="stack compact"><h3>Откройте для проверки</h3>'+sourceButtons(refs)+'</div>':'';
   const location=room.mode==='duo'?
-    companion+materials+'<details data-fold="at-home"><summary>Как проверить вдвоём дома</summary>'+paragraphs(fallback)+'</details><details data-fold="location"><summary>Если вы в ГЭС‑2</summary>'+place+site+'</details>':
-    place+site+materials+'<details data-fold="location"><summary>Если место закрыто или занято</summary>'+paragraphs(fallback)+'</details>';
+    companion+materials+'<details data-fold="location"><summary>Если вы в ГЭС‑2</summary>'+place+site+paragraphs(fallback)+'</details>':
+    companion+place+site+materials+'<details data-fold="location"><summary>Если место закрыто или занято</summary>'+paragraphs(fallback)+'</details>';
   const extra=m.takeover.length?'<section class="takeover"><h2>Поручение коллеги</h2>'+handedOver(m.takeover)+'</section>':'';
   const written=own.length?'<article class="record stack"><p class="meta">Ваша последняя запись</p><p>'+escape(own[0].text)+'</p>'+button('Поделиться этой записью','note-share','quiet',own[0].id)+'</article>':'';
   const logForm='<form class="form" data-form="note" data-persist>'+refSelect(docs,refs[0]||'collage')+area('Что вы заметили или хотите проверить?','text')+submit('Сохранить у себя',own.length?'secondary':'primary')+'</form>';
   const peers=room.players.filter(p=>!p.bot&&p.active&&p.id!==m.id);
   let partnerChoice='';
   if(room.cooperative&&own.length&&!m.ready&&peers.length){
-    if(peers.length===1)partnerChoice='<p class="meta">Ваш партнёр — '+escape(peers[0].name)+'. После разговора подтвердите сверку.</p><input type="hidden" data-partner value="'+escape(peers[0].id)+'">';
+    if(peers.length===1)partnerChoice='<p class="meta">Если вы уже поговорили, закончите ход. Напарник: '+escape(peers[0].name)+'.</p><input type="hidden" data-partner value="'+escape(peers[0].id)+'">';
     else partnerChoice='<label class="field">С кем вы сверились вслух?<select data-partner><option value="">Передали или получили улику в игре</option>'+peers.map(p=>'<option value="'+escape(p.id)+'">'+escape(p.name)+'</option>').join('')+'</select></label>';
   }
-  const closeRound=m.ready?readiness():own.length?partnerChoice+button(room.cooperative?'Завершить сверку':room.round===3?'Готов к вердикту':'Готов к совету','ready','primary'):'';
-  const notePanel=panel('<h2>Личная запись</h2>'+written+(m.ready?'':closeRound+(own.length?'':'<p class="meta">Откройте материал выше. Обсудите его и запишите одну деталь, за которую готовы поручиться, или вопрос, который остался.</p>')+logForm),'notes-sheet');
+  const closeRound=m.ready?readiness():own.length?partnerChoice+button(room.cooperative?'Закончить ход':room.round===3?'Готов к вердикту':'Готов к совету','ready','primary'):'';
+  const notePanel=panel('<h2>Ваш блокнот</h2>'+written+(m.ready?'':closeRound+logForm),'notes-sheet');
   const inbox=m.inbox.length?'<details data-fold="incoming"><summary>Входящие ('+m.inbox.length+')</summary>'+messages(m.inbox,true)+'</details>':'';
-  const exchange='<section class="utility stack"><h2>Обмен с коллегами</h2><div class="row">'+button('Передать материал','share','secondary',refs[0]||'collage')+(room.round>1?button('Запросить архив','ask','secondary',refs[0]||'collage'):'')+'</div>'+inbox+teamList()+'</section>';
+  const exchange='<section class="utility stack"><h2>Передать находку</h2><div class="row">'+button('Передать материал','share','secondary',refs[0]||'collage')+(room.round>1?button('Запросить архив','ask','secondary',refs[0]||'collage'):'')+'</div>'+inbox+teamList()+'</section>';
   const recentVoices=(room.voices||[]).filter(v=>!v.doc&&Number(v.id)>=8&&Number(v.id)<=13&&room.round===2);
   const prev=room.history.at(-1);
   const assignment=panel(prompt+location+extra,'lead-panel assignment');
-  return progressLine()+heading('Раунд '+room.round+' из 3 · '+m.role.name,m.ready?'Сверка закончена':roundTitles[room.round-1])+
-    (m.ready?readiness()+'<p>Пока коллеги заканчивают ход, можно передать свою запись или перечитать присланный материал.</p>':'')+
+  return progressLine()+heading('Раунд '+room.round+' из 3 · '+m.role.name,m.ready?'Вы закончили ход':(taskTitles[m.role.name]?.[room.round-1]||'Ваше поручение'))+
+    (m.ready?readiness():'')+
     (prev?'<details class="archive-answer" data-fold="last-answer" open><summary>Ответ на вопрос совета</summary><blockquote>'+escape(prev.question)+'</blockquote>'+paragraphs(prev.answer)+sourceButtons(prev.refs||[])+'</details>':'')+
     (recentVoices.length?'<details class="archive-answer" data-fold="round-voices"><summary>Записи к этому ходу</summary>'+voiceRows(recentVoices)+'</details>':'')+
     '<div class="task-layout">'+(m.ready?'<details class="assignment" data-fold="completed-task"><summary>Завершённое поручение</summary>'+assignment+'</details>':assignment)+notePanel+exchange+'</div>';
@@ -260,10 +285,10 @@ function dossier(){
     if(clips.length)related+='<section class="stack"><h3>Голоса и расшифровки</h3>'+voiceRows(clips)+'</section>';
     if(room.intro&&matches(room.intro.narrator,room.intro.egor))related+=button('Открыть вводную и сообщение Егора','brief','quiet');
   }
-  return heading('Архив дела','Досье','Откройте улику, чтобы перечитать её, сопоставить с другой или передать копию.')+
+  return heading('Улики и записи','Досье')+
     '<div class="spread"><section class="stack archive-catalog"><div class="between"><h2>Все доступные улики</h2>'+(editing?button('Добавить фото','upload','secondary'):'')+'</div><form class="search-bar" data-form="search">'+input('Поиск по тексту и именам','q','type="search" value="'+escape(query)+'"')+submit('Найти','secondary')+'</form>'+
     (q?button('Сбросить поиск','search-clear','quiet'):personalFiles)+sourceButtons(found)+related+(q&&!found.length&&!related?'<p>Совпадений нет.</p>':'')+'</section>'+
-    panel('<h2>Общая доска</h2><p class="meta">Эти источники видит вся редакция. Их можно приложить к общему вопросу или вердикту.</p>'+sourceButtons(room.board)+(room.boardNotes.length?'<details data-fold="shared"><summary>Записи на доске ('+room.boardNotes.length+')</summary>'+messages(room.boardNotes)+'</details>':'')+(history?'<details data-fold="history"><summary>Вопросы прошлых советов</summary>'+history+'</details>':''),'sidebar')+'</div>';
+    panel('<h2>Общая доска</h2><p class="meta">Здесь улики, которые видят все. Отсюда их можно приложить к вашей версии.</p>'+sourceButtons(room.board)+(room.boardNotes.length?'<details data-fold="shared"><summary>Записи на доске ('+room.boardNotes.length+')</summary>'+messages(room.boardNotes)+'</details>':'')+(history?'<details data-fold="history"><summary>Вопросы прошлых советов</summary>'+history+'</details>':''),'sidebar')+'</div>';
 }
 function recoveryDetails(){
   return '<details data-fold="recovery"><summary>Личный код для смены устройства</summary><p>Запишите этот код. На другом устройстве откройте приглашение, выберите «Вернуть свою роль» и введите его вместе с кодом комнаты.</p><p class="roomcode">'+escape(room.me.recovery)+'</p><p class="meta">По этому коду можно открыть ваше личное досье. Храните его у себя.</p></details>';
@@ -280,7 +305,7 @@ function profile(){
   const replacements=room.players.filter(p=>p.id!==m.id&&p.active&&!p.bot);
   const allowCover=live&&(m.canCover||room.canCover)&&replacements.length;
   const organize=allowCover?'<details data-fold="organizer"><summary>Если участник ушёл</summary><p>Если у коллеги есть доступ к своему телефону, он сам может отметить паузу в «Моей роли». Если доступа уже нет, выберите его имя.</p><div class="list">'+replacements.map(p=>button(p.name+' · передать поручение','cover-confirm','secondary',p.id)).join('')+'</div></details>':'';
-  return heading(m.name+' · Моя роль',r.name,r.age+' · '+r.job)+'<div class="spread">'+
+  return heading(m.name+' · Моя роль',r.name,ageOf(r.age)+' · '+r.job)+'<div class="spread">'+
     panel('<h2>Что можно рассказать</h2><blockquote class="quote">'+escape(r.intro)+'</blockquote><h3>Личное воспоминание</h3>'+paragraphs(r.secret),'role-sheet')+
     panel('<h2>Личная задача</h2>'+paragraphs(r.goal)+(live&&m.active&&!r.goalByCouncil?button(m.goalClaim?'Снять отметку':'Отметить выполнение','goal','secondary'):'')+'<p class="meta">'+escape(goalStatus)+'</p>'+recoveryDetails()+organize+assistReturn()+
     (live?'<details data-fold="pause"><summary>Участие в текущем ходе</summary><p>На паузе ваше текущее поручение может получить коллега. После возвращения откроется тот этап, на котором находится команда.</p>'+button(m.active?'Отойти на время':'Вернуться в партию',m.active?'away':'back','secondary')+'</details>':''),'sidebar')+'</div>';
@@ -290,13 +315,19 @@ function coverView(){
   if(!colleague||!colleague.active)return button('К моей роли','close','secondary')+heading('Участники','Поручение уже передано');
   return button('К моей роли','close','quiet')+heading('Участники','Передать поручение?')+panel('<p><strong>'+escape(colleague.name)+'</strong> будет на паузе. Во время раунда его поручение получит один из оставшихся игроков. Если сейчас обсуждается текст совета, его потребуется подтвердить снова.</p><p>Участник сможет вернуться со своей ролью.</p>'+button('Подтвердить паузу для '+colleague.name,'cover','primary',colleague.id)+button('Оставить в игре','close','secondary'),'lead-panel');
 }
-function exhibit(doc){
+function exhibit(doc,preview=false){
   const e=doc.exhibit;
   if(e?.kind==='receipt')return '<figure class="receipt-paper"><figcaption>Семейный архив · строки расписки</figcaption><p>'+escape(e.top)+'</p>'+
     (e.middle?'<p class="receipt-line">'+escape(e.middle)+'</p>':'<p class="folded-line">Строка внутри сгиба</p>')+
     '<p class="signature">'+escape(e.signature)+'</p></figure>';
-  if(e?.kind==='camera')return '<table class="camera-sheet"><caption>Опись портретной камеры</caption><thead><tr><th>Счётчик</th><th>Слева за столом</th><th>Справа</th></tr></thead><tbody>'+
-    e.takes.map(t=>'<tr><th scope="row">Дубль '+escape(t.take)+'<small>'+escape(t.time)+'</small></th><td>'+escape(t.left)+'</td><td>'+escape(t.right)+'</td></tr>').join('')+'</tbody></table>';
+  if(e?.kind==='camera'){
+    const selected=preview?'all':view?.take||'all';
+    const rows=e.takes.filter(t=>selected==='all'||String(t.take)===selected);
+    const options=[['all','Оба дубля'],...e.takes.map(t=>[String(t.take),'Дубль '+t.take])];
+    const controls=preview?'':'<div class="take-picker" role="group" aria-label="Какой дубль показать">'+options.map(([key,label])=>button(label,'take','frame-choice',key,'aria-pressed="'+(selected===key)+'"')).join('')+'</div>';
+    return '<div class="camera-view">'+controls+'<table class="camera-sheet"><caption>Опись портретной камеры</caption><thead><tr><th>Счётчик</th><th>Слева за столом</th><th>Справа</th></tr></thead><tbody>'+
+      rows.map(t=>'<tr><th scope="row">Дубль '+escape(t.take)+'<small>'+escape(t.time)+'</small></th><td>'+escape(t.left)+'</td><td>'+escape(t.right)+'</td></tr>').join('')+'</tbody></table></div>';
+  }
   return '';
 }
 function photoDesk(){
@@ -312,10 +343,18 @@ function evidenceBody(id,preview=false){
   const d=room.docs[id];
   const voices=(room.voices||[]).filter(v=>v.doc===id);
   const audio=voices.length?'':sceneAudio(id,d.audio);
-  return '<article class="source-sheet stack">'+(preview?'<h3>'+escape(d.title)+'</h3>':'')+'<p class="source-stamp">'+escape(d.stamp||'Архив редакции')+'</p>'+
-    (d.image?'<figure><img class="evidence-image" src="'+escape(d.image)+'" alt="На верхнем снимке женщина и мужчина с листами у микрофона. На нижнем женщина с листом стоит у монитора. Остальная часть фигуры справа скрыта.">'+(d.caption?'<figcaption>'+escape(d.caption)+'</figcaption>':'')+'</figure>'+(!preview?button('Показать снимки без подписи','photo-desk','secondary',id):''):'')+
+  if(d.image){
+    return '<article class="contact-sheet stack">'+(preview?'<h3>'+escape(d.title)+'</h3>':'')+'<figure><img class="evidence-image" src="'+escape(d.image)+'" alt="Два снимка. Вверху двое за столом. Внизу Вера читает лист у монитора. Лица за монитором не видно."><figcaption>'+escape(d.stamp)+'</figcaption></figure>'+
+      (!preview?button('Показать снимки без подписи','photo-desk','secondary',id):'')+
+      '<details data-fold="sender-'+escape(id)+'"><summary>Что написал отправитель</summary><blockquote>'+escape(d.caption)+'</blockquote></details>'+
+      '<details data-fold="witnesses-'+escape(id)+'"><summary>Кого опознали на снимках</summary>'+paragraphs(d.body)+'</details></article>';
+  }
+  return '<article class="source-sheet stack">'+(preview?'<h3>'+escape(d.title)+'</h3>':'')+'<p class="source-stamp">'+escape(d.stamp||'Архив дела')+'</p>'+
     (d.photo?'<img class="photo" '+(preview?'data-compare-photo':'id="uploaded-image"')+' alt="'+escape(d.title)+'">':'')+audio+voiceRows(voices,d.audio,d.body)+
-    (audio?'<p class="meta">Расшифровка</p>':'')+exhibit(d)+(d.exhibit?'<details data-fold="paper-'+escape(id)+'"><summary>Прочитать полную архивную выписку</summary>'+paragraphs(d.body)+'</details>':'<div class="paper-copy">'+paragraphs(d.body)+'</div>')+
+    (audio?'<p class="meta">Расшифровка</p>':'')+exhibit(d,preview)+(d.exhibit?'<details data-fold="paper-'+escape(id)+'"><summary>Прочитать полную архивную выписку</summary>'+paragraphs(d.body)+'</details>':'<div class="paper-copy">'+String(d.body||'').split(/\n+/).filter(Boolean).map(line=>{
+      const timed=line.match(/^(\d{2}:\d{2})\.\s+(.+)$/);
+      return timed?'<p class="timed-line"><time>'+escape(timed[1])+'</time><span>'+escape(timed[2])+'</span></p>':paragraphs(line);
+    }).join('')+'</div>')+
     (id==='receiptFold'&&!preview&&room.docs.receipt?button('Развернуть расписку','doc','secondary','receipt'):'')+'</article>';
 }
 function comparisonPanel(id){
@@ -350,12 +389,12 @@ function sharing(){
   const reply=room.me.inbox.find(item=>item.id===view.replyId);
   const attachments=n?'<p class="meta">'+(n.refs.length>1?'Вместе с записью вы передадите оба материала.':'С записью уйдёт её источник.')+'</p>'+list(n.refs.map(id=>escape(titleOf(id)))):refSelect(refs,view.id||'collage');
   return button('Назад','close','quiet')+heading('Обмен уликами','С кем поделиться?','На общей доске копию увидят все. При личной передаче она попадёт во входящие выбранному коллеге.')+
-    panel('<form class="form" data-form="share" data-persist>'+(reply?'<p class="meta">Вы отвечаете на сообщение от '+escape(who(reply.from))+'</p>'+paragraphs(reply.text):'')+attachments+'<label class="field">Получатель<select name="to"><option value="board">Общая доска редакции</option>'+room.players.filter(p=>p.active&&p.id!==room.me.id).map(p=>'<option value="'+escape(p.id)+'" '+(reply?.from===p.id?'selected':'')+'>'+escape(p.name)+' · '+escape(p.role.job)+(p.bot?' · учебный':'')+'</option>').join('')+'</select></label>'+
+    panel('<form class="form" data-form="share" data-persist>'+(reply?'<p class="meta">Вы отвечаете на сообщение от '+escape(who(reply.from))+'</p>'+paragraphs(reply.text):'')+attachments+'<label class="field">Получатель<select name="to"><option value="board">Общая доска</option>'+room.players.filter(p=>p.active&&p.id!==room.me.id).map(p=>'<option value="'+escape(p.id)+'" '+(reply?.from===p.id?'selected':'')+'>'+escape(p.name)+' · '+escape(p.role.job)+(p.bot?' · роль ведёт игра':'')+'</option>').join('')+'</select></label>'+
     (n?'<p class="meta">С копией уйдёт ваша запись</p><p class="quote">'+escape(n.text)+'</p>':area('Сообщение или вопрос (по желанию)','text',false,700))+
-    (room.mode==='duo'?'<p class="meta">В течение раунда учебный коллега ответит материалом из своего досье.</p>':'')+submit('Отправить копию')+'</form>','entry');
+    (room.mode==='duo'?'<p class="meta">Если роль ведёт игра, ответ придёт во входящие с уликой этого персонажа.</p>':'')+submit('Отправить копию')+'</form>','entry');
 }
 function archiveAsk(){
-  return button('Назад','close','quiet')+heading('Архив редакции','Вопрос архиву','Выберите улику и напишите, какой её фрагмент или источник вы хотите проверить. Ответ придёт лично вам.')+
+  return button('Назад','close','quiet')+heading('Досье','Вопрос архиву','Выберите улику и напишите, какой её фрагмент или источник вы хотите проверить. Ответ придёт лично вам.')+
     panel('<form class="form" data-form="ask" data-persist>'+refSelect(Object.keys(room.docs),view.id)+area('Что хотите проверить?','text')+(clarify?'<p role="status" class="hint">'+escape(clarify)+'</p>':'')+submit('Отправить запрос')+'</form>','entry');
 }
 function archiveReply(id){
@@ -371,15 +410,15 @@ function uploadView(){
 }
 function council(){
   const final=room.phase==='verdict',d=room.proposal,canDraft=room.me.active&&(!d||d.author===room.me.id&&editDraft);
-  const instructions=final?'Назовите человека, за которого готовы поручиться, или напишите, что доказательств пока мало. Один из вас составит протокол, остальные сверят его со своими материалами.':'Прочитайте друг другу по одной находке. Выберите один общий вопрос архиву. Его может записать любой участник.';
-  let content=(!final?progressLine():'')+heading(final?'После третьего раунда':'После раунда '+room.round,final?'Вердикт редакции':'Общий совет',instructions);
+  const instructions=final?'Обсудите, кто столкнул Веру и чем это можно доказать. Один из вас запишет версию. Если вы ещё сомневаетесь, так и напишите.':'Назовите друг другу по одной находке. Чего вам ещё не хватает? Договоритесь, что спросить у архива.';
+  let content=(!final?progressLine():'')+heading(final?'После третьего раунда':'После раунда '+room.round,final?'Кто виновен?':'Общий совет',instructions);
   if(!room.me.active)return content+panel('<p>Вы на паузе. Вернитесь, чтобы участвовать в обсуждении.</p>'+button('Вернуться в партию','back','primary'));
   if(final&&room.me.takeover.length)content+='<details class="fold" data-fold="handed-over"><summary>Поручения, которые вам передали</summary>'+handedOver(room.me.takeover)+'</details>';
   if(room.attempts)content+='<p class="status">Предыдущая формулировка вернулась на обсуждение. У вас ещё одна попытка договориться.</p>';
   const approval=room.voters===2?'Для отправки нужны оба подтверждения.':'Для отправки нужно больше половины голосов активных участников.';
   if(canDraft){
     const text=final?area('Кто, по-вашему, виновен?','who')+area('Какое показание вы проверили?','lie',false)+area('Что известно о мотиве?','why',false)+area('Как улики связаны между собой?','proof',false):area('Что проверим в первую очередь?','text');
-    content+='<div class="spread">'+panel('<h2>'+(final?'Протокол редакции':'Наш вопрос')+'</h2><form class="form" data-form="propose" data-persist data-draft="'+escape(d?.id||'')+'" data-phase="'+escape(room.phase)+'" data-round="'+room.round+'">'+text+
+    content+='<div class="spread">'+panel('<h2>'+(final?'Версия команды':'Наш вопрос')+'</h2><form class="form" data-form="propose" data-persist data-draft="'+escape(d?.id||'')+'" data-phase="'+escape(room.phase)+'" data-round="'+room.round+'">'+text+
       refChecks(room.board,d?.refs||[],'Приложите хотя бы одну улику с общей доски')+
       (clarify?'<div class="hint" role="status">'+escape(clarify)+'</div><label><input type="checkbox" name="keep" value="yes"> Передать эту формулировку как есть</label>':'')+
       submit('Показать команде')+'</form>','lead-panel')+
@@ -396,13 +435,13 @@ function council(){
 function result(){
   const r=room.result||{};
   const voices=(room.voices||[]).filter(v=>Number(v.id)>=15);
-  return heading('Вечерний выпуск',r.title||'Итог партии')+
+  return heading('Итог расследования',r.title||'Итог партии')+
     '<div class="spread">'+panel('<p class="kicker">Общий результат</p><h2>'+(r.points==null?'Без итогового балла':r.points+' из 10')+'</h2>'+list((r.reasons||[]).map(escape))+
     (r.checks||[]).map(c=>'<div class="between record"><span>'+escape(c.label)+'</span><strong>'+escape(c.points)+' / '+escape(c.max)+'</strong></div>').join('')+
     (r.form?'<details data-fold="team-report"><summary>Что подала команда</summary>'+['who','lie','why','proof'].filter(k=>r.form[k]).map(k=>paragraphs(r.form[k])).join('')+sourceButtons(r.form.refs||[])+'</details>':'')+
     (voices.length?voiceRows(voices):'')+(room.debrief?.length?'<details data-fold="answer"><summary>Как восстановить события</summary>'+room.debrief.map(item=>'<article class="record stack"><h3>'+escape(item.title)+'</h3>'+paragraphs(item.text)+sourceButtons(item.refs||[])+'</article>').join('')+'</details>':''),'lead-panel')+
     panel('<h2>Личные задачи</h2>'+(room.personal||[]).filter(x=>!String(x.status).startsWith('Учебный')).map(x=>'<article class="record stack"><h3>'+escape(x.name)+' · '+escape(x.role)+'</h3>'+paragraphs(x.goal)+'<p class="meta">'+escape(x.status)+'</p></article>').join('')+
-    ((room.personal||[]).some(x=>String(x.status).startsWith('Учебный'))?'<details data-fold="bot-goals"><summary>Задачи учебных коллег</summary>'+(room.personal||[]).filter(x=>String(x.status).startsWith('Учебный')).map(x=>'<article class="record"><h3>'+escape(x.name)+' · '+escape(x.role)+'</h3>'+paragraphs(x.goal)+'</article>').join('')+'</details>':'')+button('На стартовую страницу','home','quiet'),'sidebar')+'</div>';
+    ((room.personal||[]).some(x=>String(x.status).startsWith('Учебный'))?'<details data-fold="bot-goals"><summary>Задачи остальных персонажей</summary>'+(room.personal||[]).filter(x=>String(x.status).startsWith('Учебный')).map(x=>'<article class="record"><h3>'+escape(x.name)+' · '+escape(x.role)+'</h3>'+paragraphs(x.goal)+'</article>').join('')+'</details>':'')+button('На стартовую страницу','home','quiet'),'sidebar')+'</div>';
 }
 function currentScreen(){
   return [code,room?.me.id,room?.phase,room?.round,room?.me.intro,tab,view?.kind,view?.id,view?.note].join('|');
@@ -440,7 +479,8 @@ function voiceRows(rows,fallback='',documentText=''){
   }).join('');
 }
 function draw(){
-  if(!room){app.innerHTML=home();return;}
+  if(!room){document.body.dataset.screen=(['quick','home'].includes(homeScreen)||(homeScreen==='join'&&args.get('room')&&code))?'cover':'entry';app.innerHTML=home();return;}
+  document.body.dataset.screen=room.phase==='lobby'?'lobby':view?.kind||(tab!=='main'?tab:room.phase==='done'?'done':!room.me.intro?'brief':room.phase);
   const screen=currentScreen();
   const open=screen===paintedScreen?new Set([...app.querySelectorAll('details[data-fold][open]')].map(el=>el.dataset.fold)):null;
   paintedScreen=screen;
@@ -720,6 +760,13 @@ app.addEventListener('click',async e=>{
   if(k==='search-clear'){query='';draw();return;}
   if(k==='tab'){tab=v;changeView(null);return;}
   if(['doc','photo-desk','share','ask','upload','brief','cover-confirm','fast-confirm'].includes(k)){changeView(k,v);return;}
+  if(k==='take'&&view?.kind==='doc'){
+    const takes=room.docs[view.id]?.exhibit?.takes;
+    if(takes&&(v==='all'||takes.some(t=>String(t.take)===v))){
+      view.take=v;writeNavigation(false);draw();app.querySelector('[data-act="take"][aria-pressed="true"]')?.focus({preventScroll:true});
+    }
+    return;
+  }
   if(k==='frame'&&view?.kind==='photo-desk'&&['both','upper','lower'].includes(v)){
     view.frame=v;draw();app.querySelector('[data-act="frame"][aria-pressed="true"]')?.focus({preventScroll:true});return;
   }
