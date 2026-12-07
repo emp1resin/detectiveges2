@@ -31,6 +31,9 @@ jobs:
           export QUEST_URL=http://127.0.0.1:8765/
           export QA_PLAYWRIGHT="$RUNNER_TEMP/quest-browser/node_modules/playwright"
           QA_VIDEO_DIR="$RUNNER_TEMP/quest-footage" node tests/print-pair.cjs
+          QA_CASE="$QA_HOST_ENGINE-host" node tests/mobile-scenarios.cjs
+          QA_CASE="$QA_HOST_ENGINE-host" node tests/reader-journey.cjs
+          QA_CASE="$QA_HOST_ENGINE-host" node tests/two-devices.cjs
           QA_CASE="$QA_HOST_ENGINE-host" EXPECTED_VOICES=22 node tests/published-voices.cjs
       - name: Save both mobile screens
         uses: actions/upload-artifact@v4

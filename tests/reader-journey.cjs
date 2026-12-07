@@ -8,8 +8,11 @@ const click = (p,name) => button(p,name).click();
 
 async function writeTurn(p, text) {
   await click(p,'Мой ход');
-  await p.getByLabel('Что вы заметили или хотите проверить?').fill(text);
-  await click(p,'Сохранить у себя');
+  const field=p.locator('form[data-form="print"], form[data-form="inspection"]');
+  const choice=field.locator('select');
+  if(await choice.count())await choice.selectOption(await choice.locator('option[value="unknown"]').count()?'unknown':'both');
+  await field.locator('textarea').fill(text);
+  await field.getByRole('button',{name:/Передать на общую доску|Запросить и показать команде/}).click();
 }
 async function voteTogether(players){
   for(const p of players)await click(p,'Подтвердить текст');
@@ -64,24 +67,21 @@ async function run(){
     url.searchParams.set('duo',Array.from({length:6},()=>alphabet[randomInt(alphabet.length)]).join(''));
     for(const [i,p] of pages.entries()){
       await p.goto(url.href);
-      await p.getByRole('heading',{name:'Десятая фамилия',exact:true}).waitFor();
+      await p.getByRole('heading',{name:'Детективная игра',exact:true}).waitFor();
       assert.doesNotMatch(await p.locator('body').innerText(),/Перекат|Войти в редакцию/u);
       if(i===0){
         for(const viewport of [{width:320,height:700},{width:1180,height:800},{width:390,height:844}]){
           await p.setViewportSize(viewport);
           const intact=await p.evaluate(()=>{
-            const frame=document.querySelector('.still-crop');
-            const photo=frame.querySelector('img');
-            const title=document.querySelector('.cover-type h1');
-            const lineHeight=parseFloat(getComputedStyle(title).lineHeight);
-            return Math.abs(photo.getBoundingClientRect().width-frame.getBoundingClientRect().width)<2 &&
-              Math.abs(title.getBoundingClientRect().height-2*lineHeight)<2;
+            const title=document.querySelector('h1'),range=document.createRange();
+            range.selectNodeContents(title);
+            return [...range.getClientRects()].every(r=>r.left>=0&&r.right<=innerWidth)&&document.documentElement.scrollWidth<=innerWidth;
           });
-          assert.ok(intact,'Оба края фотографии и две целых строки названия при ширине '+viewport.width);
+          assert.ok(intact,'Заголовок и форма входят в экран шириной '+viewport.width);
         }
       }
       await p.getByLabel('Ваше имя').fill(['Ия','Саша'][i]);
-      await click(p,'Начать расследование');await p.getByRole('heading',{name:'Кто уже здесь'}).waitFor();
+      await click(p,'Войти в комнату');await p.getByRole('heading',{name:'Кто уже здесь'}).waitFor();
     }
     await click(a,'Раздать роли');
     for(const p of pages){
@@ -103,7 +103,10 @@ async function run(){
     await openFold(a,'Записать наблюдение по этой улике');
     const observation='На нижнем снимке различим рукав. По нему я бы никого не называла.';
     await a.getByLabel('Что вы заметили или хотите проверить?').fill(observation);await click(a,'Сохранить у себя');
-    await click(a,'Поделиться этой записью');
+    await click(a,'Досье');
+    const savedNote=a.locator('details').filter({has:a.locator('summary').filter({hasText:/Мои записи|Личные записи/i})});
+    if(!await savedNote.evaluate(el=>el.open))await savedNote.locator('summary').click();
+    await savedNote.getByRole('button',{name:'Поделиться записью',exact:true}).first().click();
     const recipient=a.getByLabel('Получатель');
     await recipient.selectOption({label:await recipient.locator('option').filter({hasText:/^Саша ·/}).innerText()});
     await click(a,'Отправить копию');
@@ -116,6 +119,7 @@ async function run(){
     assert.match(await b.getByLabel('Получатель').locator('option:checked').innerText(),/^Ия ·/);
     await b.getByLabel('Сообщение или вопрос (по желанию)').fill('Попрошу у архива, откуда взялась подпись.');
     await click(b,'Отправить копию');
+    await writeTurn(a,'Письмо и две пробы относятся к одному заказу. Пока сохраню обе.');
     await writeTurn(b,'Лицо закрыто. Имя есть только в подписи.');
     await click(a,'Закончить ход');
     await a.getByRole('heading',{name:'Вы закончили ход'}).waitFor();
@@ -123,7 +127,7 @@ async function run(){
     await click(b,'Закончить ход');
     await council(pages,'За что заплатили Егору? Можно увидеть целую расписку?');
     for(const p of pages){
-      const answer=await openFold(p,'Ответ на вопрос совета');
+      const answer=await openFold(p,'Что ответил архив на совете');
       await source(answer,'Расписка Егора целиком').click();
       await p.getByText(/За право однократной публикации/, {exact:false}).first().waitFor();
       await writeTurn(p,'В расписке речь об одном тираже портрета. Назначение платежа можно процитировать.');
@@ -131,11 +135,11 @@ async function run(){
     for(const p of pages)await click(p,'Закончить ход');
     await council(pages,'Хотим непрерывный общий план, в том числе время до падения.');
     for(const p of pages){
-      const answer=await openFold(p,'Ответ на вопрос совета');
+      const answer=await openFold(p,'Что ответил архив на совете');
       await source(answer,'Непрерывный общий план').click();
       await p.getByText(/Двое гостей сидят за столом/).first().waitFor();
     }
-    await click(a,'Мой ход');await click(a,'Запросить архив');
+    await click(a,'Мой ход');await openFold(a,'Другие материалы вашей роли');await click(a,'Запросить архив');
     await a.getByLabel('Что хотите проверить?').fill('Можно увидеть обе портретные полосы? Кто сидел за столом во втором дубле?');
     await click(a,'Отправить запрос');
     await a.getByRole('heading',{name:'Ответ архива',exact:true}).waitFor();

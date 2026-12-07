@@ -26,14 +26,30 @@ async function send(p, endpoint, gesture) {
   assert.ok(response.ok(), endpoint + ' ' + response.status() + ' ' + (result.error || ''));
   return result;
 }
+async function privateNotebook(p) {
+  const notebook=form(p,'note');
+  if(await notebook.isVisible())return notebook;
+  await tab(p,'board');
+  await p.getByRole('button',{name:/^Пересылка перед выпуском/}).first().click();
+  const fold=p.locator('details[data-fold="note-source"]');
+  if(!await fold.evaluate(el=>el.open))await fold.locator('summary').click();
+  return form(p,'source-note');
+}
 async function note(p, text) {
-  const f = form(p, 'note');
+  const f = await privateNotebook(p);
   await f.locator('[name="text"]').fill(text);
   const result = await send(p, '/action', () => submit(f));
   assert.ok(result.room.me.notes.some(n => n.text === text));
   return result.room;
 }
 async function ready(p) {
+  if(!await button(p,'ready').isVisible()){
+    const field=p.locator('form[data-form="print"], form[data-form="inspection"]').first();
+    const pick=field.locator('select[name="choice"]');
+    if(await pick.count())await pick.selectOption(await pick.locator('option[value="unknown"]').count()?'unknown':'both');
+    await field.locator('[name="text"]').fill('По моему материалу назвать человека пока нельзя. Передаю источник команде.');
+    await send(p,'/action',()=>submit(field));
+  }
   return (await send(p, '/action', () => button(p, 'ready').click())).room;
 }
 async function draft(p, fields) {
@@ -177,7 +193,7 @@ async function run() {
     assert.equal(restored.me.role.name, original.me.role.name);
     assert.ok(restored.me.notes.some(n => n.text === privateText));
     assert.notEqual(restored.me.recovery, recovery);
-    await originalGuest.getByRole('heading', {name: 'Войти в комнату', exact: true}).waitFor();
+    await form(originalGuest,'join').getByLabel(/имя/i).waitFor();
     await originalGuest.context().close();
     await tab(replacement, 'board');
     const notes = replacement.locator('details').filter({has: replacement.locator('summary').filter({hasText: /Мои записи|Личные записи/i})});
@@ -208,7 +224,7 @@ async function run() {
     const {room: reunited} = await send(paired, '/return', () => submit(request));
     assert.equal(reunited.me.id, original.me.id);
     assert.ok(reunited.me.notes.some(n => n.text === privateText));
-    await replacement.getByRole('heading', {name: 'Войти в комнату', exact: true}).waitFor();
+    await form(replacement,'join').getByLabel(/имя/i).waitFor();
     await replacement.context().close();
     replacement = paired;
     await tab(h, 'main');
@@ -227,7 +243,7 @@ async function run() {
       return route.fallback();
     };
     await replacement.route(writePath, disconnect);
-    const offlineForm = form(replacement, 'note');
+    const offlineForm = await privateNotebook(replacement);
     await offlineForm.locator('[name="text"]').fill(interrupted);
     await submit(offlineForm);
     await replacement.getByText(/Запись пока на этом устройстве/).first().waitFor();

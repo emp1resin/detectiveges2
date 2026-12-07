@@ -18,9 +18,11 @@ async function run(){
       const context=await browser.newContext({viewport,isMobile:true,hasTouch:true,locale:'ru-RU',...recording});
       const page=await context.newPage();pages.push(page);page.setDefaultTimeout(16000);
       page.on('pageerror',e=>errors.push(e.message));
-      await page.goto(url.href);
+      const byInvitation=index===1&&process.env.QA_HOST_ENGINE==='webkit';
+      const address=byInvitation?await pages[0].locator('input[data-link]').inputValue():url.href;
+      await page.goto(address);
       await page.getByLabel('Ваше имя').fill(index?'Аня':'Илья');
-      await page.locator('form[data-form="quick"] button[type="submit"]').click();
+      await page.locator('form[data-form="'+(byInvitation?'join':'quick')+'"] button[type="submit"]').click();
       await page.getByRole('heading',{name:'Кто уже здесь'}).waitFor();
     }
     await click(pages[0],'Раздать роли');
