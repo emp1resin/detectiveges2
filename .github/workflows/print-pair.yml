@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   mobile:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     strategy:
       matrix:
@@ -16,7 +16,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: npm test && npm run build:pages && npm run build
+      - run: npm test && node --test tests/print-case.mjs && npm run build:pages && npm run build
       - run: npm install --prefix "$RUNNER_TEMP/quest-browser" playwright@1.58.2
       - run: "$RUNNER_TEMP/quest-browser/node_modules/.bin/playwright install --with-deps chromium webkit"
       - name: Play a fresh room on two mobile viewports

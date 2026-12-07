@@ -186,7 +186,7 @@ function checkReady(r){
   if(r.phase!=='round'||!active(r).every(p=>p.ready))return;
   r.proposal=null;r.attempts=0;
   if(r.round===1&&r.printTeam)publicDocs(r,['proofA','proofB','proofMail']);
-  if(r.round===3){r.phase='verdict';publicDocs(r,[...full,'veraTape','levTape']);record(r,'Вердикт. Семь архивных материалов и обе записи доступны всей редакции.');}
+  if(r.round===3){r.phase='verdict';publicDocs(r,[...full,'veraTape','levTape',...(r.printTeam?['proofA','proofB','proofMail','printRun']:[])]);record(r,'Вердикт. Семь архивных материалов и обе записи доступны всей редакции.');}
   else {r.phase='council';record(r,'Совет начался. Сформулируйте общий запрос.');}
 }
 const minute=60000;
@@ -210,7 +210,7 @@ function openTimedVerdict(r){
     }
   }
   r.round=3;r.phase='verdict';r.proposal=null;r.attempts=0;r.cross=[];
-  publicDocs(r,[...full,'veraTape','levTape']);
+  publicDocs(r,[...full,'veraTape','levTape',...(r.printTeam?['proofA','proofB','proofMail','printRun']:[])]);
   record(r,'Открыты семь первоисточников. У редакции есть время на общий вердикт.');
 }
 export function advanceClock(r,now){
@@ -274,6 +274,7 @@ function deliver(r,p,b){
 }
 function replySources(round,branch){
   if(round===1){
+    if(branch==='printRun')return ['printRun'];
     if(branch==='family')return ['receipt'];
     if(branch==='sound')return ['track'];
     return ['sheetFront','receiptFold','audioClip'];
@@ -431,6 +432,6 @@ export function summary(r,p){
   return {code:r.code,size:r.size,mode:r.mode,phase:r.phase,round:r.round,rev:r.version,host:r.host,me,players:people,
     docs,board:r.board,boardNotes:r.boardNotes,news:r.news.slice(0,5),answer:r.answer,history,proposal:draft,attempts:r.attempts,
     voters:voters(r).length,canCover:started&&!isEnd&&r.host===p.id,cooperative:r.cooperative===true,
-    schedule:schedule(r),voices:roomVoices(r,p),result:isEnd?r.result:null,debrief:isEnd?DEBRIEF:null,personal,intro:started?{narrator:INTRO,egor:EGOR}:null};
+    schedule:schedule(r),voices:roomVoices(r,p),result:isEnd?r.result:null,debrief:isEnd?(r.printTeam?[...DEBRIEF,{title:'Что на самом деле разрешил Егор',text:'Зелёный кран слева от остекления, белый марш справа. С залом совпадает оттиск Б. Егор разрешил печатать этот вариант, с именем матери. В типографию ушёл лист А. Наряд не называет человека, который его прислал.',refs:['proofA','proofB','proofMail','printRun'].filter(id=>docs[id])}]:DEBRIEF):null,personal,intro:started?{narrator:INTRO,egor:EGOR}:null};
 }
 

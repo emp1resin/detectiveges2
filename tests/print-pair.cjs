@@ -46,7 +46,12 @@ async function run(){
     await scout.getByText(/На оттиске Б есть имя Али/).first().waitFor();
     for(const page of [reader,scout])await click(page,'Закончить ход');
     for(const page of pages)await page.getByRole('heading',{name:'Общий совет',exact:true}).waitFor();
+    await reader.getByLabel('Что проверим в первую очередь?').fill('Какой из двух оттисков типография отправила в тираж?');
+    await reader.getByRole('checkbox',{name:'Письмо Егора перед печатью',exact:true}).check();
+    await click(reader,'Показать команде');
+    for(const page of [reader,scout])await click(page,'Подтвердить текст');
     await click(reader,'Досье');
+    await reader.getByRole('button',{name:/^Наряд типографии/}).first().waitFor();
     await reader.getByRole('button',{name:/^Буклет вечера памяти · оттиск Б/}).first().click();
     await reader.locator('.print-proof img').first().evaluate(el=>el.decode());
     assert.deepEqual(errors,[]);

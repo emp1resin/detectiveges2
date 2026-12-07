@@ -12,6 +12,7 @@ function splitClaims(text) {
 }
 
 const answers = {
+  printRun: "Типография нашла наряд по номеру заказа. Сверьте литеру с оттисками и письмом Егора.",
   family: "Вам передали всю расписку. Теперь можно прочесть строку, которая на копии попала на сгиб.",
   sound: "Звукоархив прислал журнал. Сверьте источник дорожки с тем, что слышал свидетель.",
   image: "Ассистентка передала лицевую сторону съёмочного листа. На нём записано, как работали обе камеры.",
@@ -70,8 +71,10 @@ export function route(round, text, sourceIds = []) {
   const first = Number(round) === 1;
   const paymentForPhoto = receipt && /(?:за (?:мамин[уы] |право )?(?:портрет|снимок|фотограф)|прав[оа] на (?:публикаци|снимок|портрет))/u.test(question);
   const audioInVideo = /(?:на|в|из) видео.{0,35}(?:голос|звук|слыш|звуч)|(?:голос|звук|дорожк).{0,14}(?:на|в|из) видео/u.test(question);
+  const printSources=['proofA','proofB','proofMail'].some(id=>refs.has(id));
+  const aboutPrint=first&&printSources&&/оттиск|макет|буклет|типограф|тираж|уш[её]л в печать|напечатали|заказ.{0,4}14/u.test(question);
   const candidates = (first
-    ? [[family, "family"], [sound, "sound"], [(image || wide || portrait) && !paymentForPhoto && !audioInVideo, "image"]]
+    ? [[aboutPrint, "printRun"], [family, "family"], [sound, "sound"], [(image || wide || portrait) && !aboutPrint && !paymentForPhoto && !audioInVideo, "image"]]
     : [[wideDoc || (!portraitDoc && wide && !(portrait && /(?:когда|во время|в момент) .{0,12}(?:упала|падения|толчка)/u.test(question))), "wide"],
        [portraitDoc || (!wideDoc && portrait), "portraits"]])
     .filter(([matched]) => matched).map(([,branch]) => branch);
