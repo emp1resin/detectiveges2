@@ -8,6 +8,6 @@
     "start": "node server.mjs",
     "build": "node build.mjs",
     "build:pages": "node build-pages.mjs",
-    "test": "node verify.mjs && node tests/story-availability.mjs && node tests/free-answers.mjs && node --test tests/resilience.mjs tests/clock-and-voices.mjs"
+    "test": "node verify.mjs && node tests/story-availability.mjs && node tests/free-answers.mjs && node --test tests/resilience.mjs tests/clock-and-voices.mjs tests/evidence-privacy.mjs"
   }
 }

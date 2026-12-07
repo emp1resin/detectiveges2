@@ -122,6 +122,7 @@ async function play(size, verdict) {
       }
     }
     step='финальный протокол';
+    await act(guest,'requestOriginals',{});
     const draft=await act(guest,'propose',{phase:'verdict',round:3,baseDraft:null,...verdict.form});
     assert.ok(draft.proposal?.id,'После прочтения протокола игроки могут его подтвердить.');
     const end=await majority(people,draft.proposal.id,'verdict');

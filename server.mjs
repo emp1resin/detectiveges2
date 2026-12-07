@@ -26,7 +26,7 @@ if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.u
   let port=preferred;
   const j=process.argv.indexOf('--store'),dir=j<0?resolve(root,'.local'):resolve(process.argv[j+1]);
   const store=createStore(dir);
-  store.inviteOrigin=url=>['localhost','127.0.0.1','[::1]'].includes(url.hostname)&&localAddresses().length?'http://'+localAddresses()[0]+':'+port:url.origin;
+  store.inviteOrigin=url=>!process.argv.includes('--loopback')&&['localhost','127.0.0.1','[::1]'].includes(url.hostname)&&localAddresses().length?'http://'+localAddresses()[0]+':'+port:url.origin;
   const server=http.createServer(async(req,res)=>{
     try{
       const data=[];let total=0;for await(const chunk of req){total+=chunk.length;if(total>720000){res.writeHead(413);res.end('Файл слишком большой');return;}data.push(chunk);}
@@ -34,11 +34,12 @@ if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.u
       const result=await handle(request,store,staticFile);res.writeHead(result.status,Object.fromEntries(result.headers));res.end(Buffer.from(await result.arrayBuffer()));
     }catch{res.writeHead(400);res.end('Некорректный запрос');}
   });
+  const bindAddress=process.argv.includes('--loopback')?'127.0.0.1':'0.0.0.0';
   server.on('error',e=>{
-    if(process.argv.includes('--next-port')&&e.code==='EADDRINUSE'&&port<preferred+10){port++;server.listen(port,'0.0.0.0');return;}
+    if(process.argv.includes('--next-port')&&e.code==='EADDRINUSE'&&port<preferred+10){port++;server.listen(port,bindAddress);return;}
     console.error('Не удалось запустить комнату:',e.message);process.exit(1);
   });
   server.on('listening',()=>{console.log('Компьютер: http://127.0.0.1:'+port+'/');for(const ip of localAddresses())console.log('В этой сети: http://'+ip+':'+port+'/');});
-  server.listen(port,'0.0.0.0');
+  server.listen(port,bindAddress);
 }
 

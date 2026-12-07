@@ -178,13 +178,16 @@ async function admission(h, g, startUrl, quick) {
   assert.notEqual(h.id, g.id);
   return invite.href;
 }
-async function recordNote(a, text) {
-  const note = form(a.page, 'note');
+async function recordNote(a, text, ref=a.ref) {
+  const p=a.page;
+  await tab(p,'board');
+  await action(p,'doc',ref).filter({visible:true}).first().click();
+  const fold=p.locator('details[data-fold="note-source"]');
+  if(!(await fold.evaluate(el=>el.open)))await fold.locator('summary').click();
+  const note = form(p, 'source-note');
   await note.locator('[name="text"]').fill(text);
   const room = await command(a, () => submit(note));
   assert.ok(room.me.notes.some(n => n.round === room.round && n.text === text));
-  await a.page.locator('.record').getByText(text, {exact: true}).first().waitFor();
-  await action(a.page, 'ready').waitFor();
   return room;
 }
 async function uploadPhoto(a, seed) {
@@ -278,6 +281,11 @@ function privacy(room, self, other, shared) {
   assert.ok(!room.board.includes(other.photo.id));
 }
 async function ready(a) {
+  const field=a.page.locator('form[data-form="print"], form[data-form="inspection"]');
+  const choice=field.locator('select');
+  if(await choice.count())await choice.selectOption(await choice.locator('option[value="unknown"]').count()?'unknown':'both');
+  await field.locator('textarea').fill('Нужен ещё один источник для сверки. Отправляю свой материал на совет.');
+  await command(a,()=>submit(field));
   assert.ok(await a.page.locator('[data-partner]').inputValue(), 'Зафиксирован реальный партнёр по текущей сверке');
   return command(a, () => action(a.page, 'ready').click());
 }
@@ -302,7 +310,8 @@ async function listen(a, doc, file, seconds, phrase) {
   const voices = p.locator('details[data-fold="voices"]');
   if (!(await voices.evaluate(el => el.open))) await voices.locator('summary').click();
   await action(voices, 'doc', doc).click();
-  const audio = p.locator('#app audio[src$="/' + file + '"]');
+  const key=doc==='veraTape'?'voice-12':'voice-14';
+  const audio = p.locator('#app audio[data-media="'+key+'"][src^="blob:"]');
   const media = await audio.evaluate(async el => {
     const response = await fetch(el.src, {cache: 'no-store'});
     const bytes = await response.arrayBuffer();
@@ -311,7 +320,7 @@ async function listen(a, doc, file, seconds, phrase) {
       hash: Array.from(hash, n => n.toString(16).padStart(2, '0')).join('')};
   });
   assert.equal(media.status, 200);
-  assert.ok(new URL(media.url).pathname.endsWith('/assets/' + file));
+  assert.ok(media.url.startsWith('blob:'));
   const master = await fs.readFile(path.join(__dirname, '..', 'public', 'assets', file));
   assert.equal(media.hash, createHash('sha256').update(master).digest('hex'));
   assert.ok((await p.locator('#app').textContent()).includes(phrase));
@@ -327,11 +336,11 @@ async function listen(a, doc, file, seconds, phrase) {
     }
   });
   if (needsTap) await audio.click({position: {x: 4, y: 3}});
-  await p.waitForFunction(file => {
-    const sound = document.querySelector('#app audio[src$="/' + file + '"]');
+  await p.waitForFunction(key => {
+    const sound = document.querySelector('#app audio[data-media="' + key + '"]');
     if (sound?.dataset.playError) throw Error(sound.dataset.playError);
     return sound && !sound.paused && sound.currentTime > 0.12;
-  }, file);
+  }, key);
   assert.ok(Math.abs((await audio.evaluate(el => el.duration)) - seconds) < 0.15);
   await tab(p, 'main');
 }
@@ -363,7 +372,6 @@ async function runCase(engine, root, site, playwright) {
       a.privateText = 'Личная версия ' + a.name + ' ' + a.code;
       a.shareText = 'Проверь этот источник, ' + a.name + ' ' + a.code;
       await recordNote(a, a.privateText);
-      await form(a.page, 'note').locator('[name="ref"]').selectOption(a.ref);
       const saved = await recordNote(a, a.shareText);
       assert.deepEqual(saved.me.notes.find(n => n.text === a.shareText).refs, [a.ref]);
       a.refTitle = saved.docs[a.ref].title;
@@ -411,7 +419,8 @@ async function runCase(engine, root, site, playwright) {
 
     step = 'советы и архив';
     await approve(actors, {text: solve ? 'Кто звучит на этой фонограмме?' : 'За что Егор получил деньги?'}, ['collage']);
-    await Promise.all(actors.map(a => a.page.locator('header .kicker').filter({hasText:/^Раунд 2 из 3/}).waitFor()));
+    await Promise.all(actors.map(a => form(a.page,'inspection').waitFor()));
+    await g.page.locator('details[data-fold="inspection-role"] summary').click();
     await action(g.page, 'ask').click();
     const request = form(g.page, 'ask');
     await request.locator('[name="text"]').fill('За что Егор получил деньги по расписке?');
@@ -421,11 +430,12 @@ async function runCase(engine, root, site, playwright) {
     await listen(g, 'veraTape', 'vera.wav', 5.0, 'Список тогда утвердила я');
     await finishRound(actors, ['Проверим, кто был виден у стола.', 'Есть разница между голосом и присутствием в кадре.']);
     await approve(actors, {text: solve ? 'Пришлите непрерывный общий план.' : 'Кто был за столом на полосах портретной камеры?'}, ['collage']);
-    await Promise.all(actors.map(a => a.page.locator('header .kicker').filter({hasText:/^Раунд 3 из 3/}).waitFor()));
+    await Promise.all(actors.map(a => form(a.page,'inspection').waitFor()));
     await listen(h, 'levTape', 'lev.wav', 5.9, 'Я смонтировал титры');
     await finishRound(actors, ['Сравним две полосы с полным листом съёмки.', 'Отметка времени встречается в обоих дублях.']);
 
     step = 'вердикт';
+    await command(h,()=>action(h.page,'requestOriginals').click());
     const fields = verdicts[solve ? 0 : 1];
     await approve(actors, fields, solve ? ['sheet', 'wide', 'portraits', 'fund', 'statement'] : ['collage']);
     for (const a of actors) {

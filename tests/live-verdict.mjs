@@ -38,6 +38,7 @@ for(let round=1;round<=3;round++){
   const draft=(await act(players[0],'propose',{text:q,refs:['collage'],keep:true})).room.proposal;
   for(const p of players)await act(p,'vote',{draft:draft.id,yes:true});
 }
+await act(players[0],'requestOriginals',{});
 const verdict={
   who:'Убийца Инга Ракитина.',
   lie:'Заявление про своё место читали, но мы ей верим: она и во втором дубле сидела за столом.',

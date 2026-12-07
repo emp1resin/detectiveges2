@@ -121,6 +121,8 @@ test('75, 80 и 87 минут: тот же запрос не дублирует 
   assert.equal(room.phase, 'verdict');
   assert.equal(room.round, 3);
   assert.equal(summary(room, host).schedule.level, 2);
+  assert.ok(!room.board.includes('wide'));
+  send(room,host,{type:'requestOriginals'});
   assertArchive(room);
   send(room, host, {type: 'propose', who: 'Мы обвиняем Егора Синицына', refs: ['collage']});
   assert.ok(room.proposal);
@@ -133,6 +135,9 @@ test('75, 80 и 87 минут: тот же запрос не дублирует 
   assert.equal(room.result.outcome, 'open');
   assert.equal(room.result.points, null);
   assert.equal(summary(room, host).schedule.level, 3);
+  assert.deepEqual(ids(room, host).filter(id => id >= '15'), []);
+  assert.equal(summary(room,host).debrief,null);
+  send(room,host,{type:'readDebrief'});
   assert.deepEqual(ids(room, host).filter(id => id >= '15'), ['22']);
   const finished = structuredClone(room);
   assert.equal(advanceClock(room, initial + 100 * minute), false);
@@ -142,7 +147,7 @@ test('75, 80 и 87 минут: тот же запрос не дублирует 
 test('после долгого перерыва редакция сразу получает архив, опоздавший запрос к расписанию его не меняет', () => {
   const room = started('company');
   assert.equal(advanceClock(room, room.startedAt + 95 * minute), true);
-  assertArchive(room);
+  assert.ok(!room.board.includes('wide'));
   assert.equal(room.phase, 'done');
   assert.equal(room.result.points, null);
   const finished = structuredClone(room);
@@ -211,6 +216,7 @@ for (const [branch, publicCue, other] of [['family', '08', 'sound'], ['sound', '
     finishRound(room);
     beforeEnding(room);
     assert.deepEqual(branchCues(), publicCue ? [publicCue] : []);
+    send(room,player,{type:'requestOriginals'});
     assertArchive(room);
   });
 }
@@ -287,6 +293,7 @@ for (const [report, outcome, expected] of verdicts) {
     const room = started('company');
     advanceClock(room, room.startedAt + 80 * minute);
     const host = room.players[0];
+    send(room,host,{type:'requestOriginals'});
     beforeEnding(room);
     const proposal = {type: 'propose', refs: ['collage'], ...report};
     if (outcome === 'review') {
@@ -310,6 +317,7 @@ for (const [report, outcome, expected] of verdicts) {
 test('две отклонённые редакции оставляют дело без согласованного обвинения, даже если его предлагали', () => {
   const room = started('company');
   advanceClock(room, room.startedAt + 80 * minute);
+  send(room,room.players[0],{type:'requestOriginals'});
   for (let i = 0; i < 2; i++) {
     send(room, room.players[0], {type: 'propose', ...solved});
     vote(room, false);

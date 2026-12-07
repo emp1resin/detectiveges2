@@ -18,15 +18,19 @@ async function checkVoices() {
     const page = await browser.newPage({viewport:{width:390,height:844},hasTouch:true});
     await page.goto(base.href, {waitUntil:'domcontentloaded'});
     const app = await page.evaluate(() => document.baseURI);
+    const service=process.env.QUEST_SERVICE||(base.hostname==='emp1resin.github.io'?'https://detectiveges2-rooms.r-ahunzanof.workers.dev':base.origin);
+    const access=await require('./audio-rooms.cjs')(service);
+    assert.deepEqual([...access.keys()].sort(),entries.map(([id])=>id).sort(),'Все реплики открыты игровыми действиями');
     for (const [id, file] of entries.sort(([a], [b]) => a.localeCompare(b))) {
       const local = await fs.readFile(path.join(pub, file));
       const sha = createHash('sha256').update(local).digest('hex');
-      const url = new URL(file, app).href;
-      const range = await page.request.get(url, {headers:{Range:'bytes=0-63'}});
+      const {url,claim}=access.get(id);
+      assert.equal((await page.request.get(new URL(file,app).href)).status(),404,id+' закрыт по общему адресу');
+      const range = await page.request.get(url, {headers:{Authorization:'Bearer '+claim,Range:'bytes=0-63'}});
       assert.equal(range.status(), 206, id + ' перемотка (HTTP 206)');
       assert.deepEqual(await range.body(), local.subarray(0, 64), id + ' начало файла');
-      const heard = await page.evaluate(async src => {
-        const response = await fetch(src, {cache:'reload'});
+      const heard = await page.evaluate(async ({url,claim}) => {
+        const response = await fetch(url, {cache:'reload',headers:{Authorization:'Bearer '+claim}});
         const bytes = await response.arrayBuffer();
         const hash = new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
         const ac = new AudioContext();
@@ -38,7 +42,7 @@ async function checkVoices() {
           return {status:response.status, format:response.headers.get('Content-Type'), seconds:sample.duration,
             power, digest:Array.from(hash,b=>b.toString(16).padStart(2,'0')).join('')};
         } finally { await ac.close(); }
-      }, url);
+      }, {url,claim});
       assert.equal(heard.status, 200, id+' полный файл');
       assert.match(heard.format, /^audio\//i);
       assert.equal(heard.digest, sha, id+' опубликован утверждённый файл');
