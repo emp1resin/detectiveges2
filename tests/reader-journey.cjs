@@ -66,6 +66,20 @@ async function run(){
       await p.goto(url.href);
       await p.getByRole('heading',{name:'Десятая фамилия',exact:true}).waitFor();
       assert.doesNotMatch(await p.locator('body').innerText(),/Перекат|Войти в редакцию/u);
+      if(i===0){
+        for(const viewport of [{width:320,height:700},{width:1180,height:800},{width:390,height:844}]){
+          await p.setViewportSize(viewport);
+          const intact=await p.evaluate(()=>{
+            const frame=document.querySelector('.still-crop');
+            const photo=frame.querySelector('img');
+            const title=document.querySelector('.cover-type h1');
+            const lineHeight=parseFloat(getComputedStyle(title).lineHeight);
+            return Math.abs(photo.getBoundingClientRect().width-frame.getBoundingClientRect().width)<2 &&
+              Math.abs(title.getBoundingClientRect().height-2*lineHeight)<2;
+          });
+          assert.ok(intact,'Оба края фотографии и две целых строки названия при ширине '+viewport.width);
+        }
+      }
       await p.getByLabel('Ваше имя').fill(['Ия','Саша'][i]);
       await click(p,'Начать расследование');await p.getByRole('heading',{name:'Кто уже здесь'}).waitFor();
     }

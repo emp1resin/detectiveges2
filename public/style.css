@@ -280,10 +280,8 @@ body[data-screen="done"] .lead-panel > h2 { font:400 clamp(2.5rem,5vw,4.6rem)/1 
 body[data-screen="board"] .archive-catalog { border-top:2px solid var(--ink); padding-top:.85rem; }
 @media (min-width:48rem) {
   .case-cover { grid-template-columns:minmax(0,1fr) minmax(0,1.1fr); grid-template-areas:"title still" "brief still" "entry still"; align-items:start; column-gap:clamp(1.8rem,5vw,5rem); row-gap:1.3rem; }
-  .cover-type h1 { font-size:clamp(3.3rem,7.6vw,7.5rem); }
+  .cover-type h1 { font-size:clamp(2.6rem,6.1vw,5.5rem); }
   .cover-still { align-self:center; }
-  .cover-still .still-crop { aspect-ratio:1.25; }
-  .cover-still .still-crop img { width:auto; max-width:none; height:218.1%; left:34%; transform:translateX(-34%); }
   .brief-layout { grid-template-columns:minmax(0,1fr) minmax(0,.86fr); gap:clamp(2rem,5vw,5rem); }
   .brief-lead .primary { justify-self:start; }
   .sidebar { border-top:0; border-left:1px solid var(--line); padding:0 0 0 1.15rem; }
