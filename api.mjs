@@ -66,7 +66,7 @@ export async function handle(request,store,serveStatic){
       headers.set('Cache-Control','private, no-store');headers.set('Vary','Authorization');
       return new Response(data.body,{status:data.status,headers});
     }
-    if(path==='/api/health')return json({ok:true,game:'perekat',version:'open-case-private-media-1'});
+    if(path==='/api/health')return json({ok:true,game:'perekat',version:'open-case-private-media-2'});
     if(path==='/api/connect'&&method==='GET')return json({origin:store.inviteOrigin?.(url)??url.origin});
     const origin=request.headers.get('origin');
     if(method==='POST'&&origin)check(origin===url.origin||store.allowsOrigin?.(origin),'Эта комната открыта на другом адресе.',403);

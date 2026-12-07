@@ -1,4 +1,4 @@
-import { ROLES, EVIDENCE, INTRO, EGOR, DEBRIEF } from './case.mjs';
+import { ROLES, EVIDENCE, INTRO, EGOR, DEBRIEF, TASK_TITLES, inspectionPage, printPageText } from './case.mjs';
 import { route, grade } from './answers.mjs';
 import { DIALOGUE } from './voices.mjs';
 
@@ -482,21 +482,24 @@ export function summary(r,p){
   const people=r.players.map(v=>({id:v.id,name:v.name,bot:v.bot,active:v.active,ready:v.ready,
     role:started?{name:roleOf(v).name,job:roleOf(v).job}:null}));
   const docs={};for(const id of started?unique([...r.board,...p.have]):[]){const data=evidence(r,id);if(data)docs[id]={...data,id};}
+  if(r.mode==='duo' && r.round===1 && r.printTeam?.witness===p.id && docs.proofB){
+    docs.proofB.referenceAlt='Контрольный вид в сторону полукруглого остекления. Кран слева, марш справа.';
+  }
   const role=started?roleOf(p):null;
   const me={id:p.id,name:p.name,active:p.active,intro:p.intro,ready:p.ready,goalClaim:p.goalClaim,recovery:p.restore,
     role:role?{name:role.name,age:role.age,job:role.job,intro:role.intro,secret:role.secret,goal:role.goal,goalByCouncil:role.id==='raya'}:null,
     task:role?role.rounds[r.round-1]:null,have:p.have,notes:p.notes,inbox:p.inbox,takeover:p.takeover.filter(x=>x.round===r.round)};
   if(r.printTeam&&r.round===1&&started){
     const seat=Object.keys(r.printTeam).find(key=>r.printTeam[key]===p.id);
-    if(seat)me.printWork={seat,peer:r.printTeam[seat==='reader'?'witness':'reader']};
+    if(seat)me.printWork={seat,page:printPageText(seat),peer:r.printTeam[seat==='reader'?'witness':'reader']};
   }
   if(me.task){
     if(r.inspectionTeam&&inspectionRefs[r.round]&&r.phase==='round'){
       const seat=Object.keys(r.inspectionTeam).find(key=>r.inspectionTeam[key]===p.id);
-      if(seat)me.inspection={seat,peer:r.inspectionTeam[seat==='reader'?'witness':'reader'],ref:inspectionRefs[r.round][seat],otherRef:r.board.includes(inspectionRefs[r.round][seat==='reader'?'witness':'reader'])?inspectionRefs[r.round][seat==='reader'?'witness':'reader']:null};
+      if(seat)me.inspection={seat,page:inspectionPage(r.round,seat),peer:r.inspectionTeam[seat==='reader'?'witness':'reader'],ref:inspectionRefs[r.round][seat],otherRef:r.board.includes(inspectionRefs[r.round][seat==='reader'?'witness':'reader'])?inspectionRefs[r.round][seat==='reader'?'witness':'reader']:null};
     }
     const peer=r.mode==='duo'?voters(r).find(other=>other.id!==p.id):null;
-    me.task={zone:me.task.zone,prompt:me.task.prompt,onSite:me.task.onSite,alternative:me.task.alternative,
+    me.task={title:TASK_TITLES[role.name]?.[r.round-1],zone:me.task.zone,prompt:me.task.prompt,onSite:me.task.onSite,alternative:me.task.alternative,
       partner:peer?{id:peer.id,name:peer.name}:null,grant:me.task.grant.filter(id=>docs[id])};
   }
   let draft=null;if(r.proposal){const d=r.proposal;draft={id:d.id,author:d.author,refs:d.refs,text:d.text,form:d.form??null,yes:Object.values(d.votes).filter(v=>v).length,voted:Object.keys(d.votes).length,mine:d.votes[p.id]??null};}

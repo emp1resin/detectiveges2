@@ -24,6 +24,9 @@ test('Личное, вручённое адресату и опубликова�
     assert.equal(view.docs.proofMail,undefined);
     assert.ok(!JSON.stringify(view).includes(text));
   }
+  assert.ok(summary(room,writer).me.printWork.page.instruction.includes('переписка'));
+  assert.ok(!JSON.stringify(summary(room,recipient)).includes('У вас переписка'));
+  assert.ok(!JSON.stringify(summary(room,third)).includes('Слева от окна лестничный марш'));
   assert.equal((await mime('prospekt',third)).status,404);
   assert.equal((await mime('prospekt',null)).status,403);
   assert.equal((await mime('prospekt',recipient)).status,200);

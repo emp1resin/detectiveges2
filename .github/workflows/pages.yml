@@ -72,6 +72,14 @@ jobs:
           export QA_HOST_ENGINE="${QA_CASE%-host}"
           if [[ "$QA_HOST_ENGINE" == chromium ]]; then export QA_GUEST_ENGINE=webkit; else export QA_GUEST_ENGINE=chromium; fi
           node tests/print-pair.cjs
+      - name: Put the two phones side by side
+        env:
+          FOOTAGE: ${{ runner.temp }}/quest-footage
+        run: |
+          command -v ffmpeg >/dev/null || sudo apt-get -y install ffmpeg
+          phone1=("$FOOTAGE"/host/*.webm)
+          phone2=("$FOOTAGE"/guest/*.webm)
+          ffmpeg -hide_banner -loglevel warning -i "${phone1[0]}" -i "${phone2[0]}" -filter_complex "[0:v][1:v]hstack=inputs=2:shortest=1" -an -c:v libx264 -pix_fmt yuv420p -movflags +faststart "$FOOTAGE/dva-telefona.mp4"
       - uses: actions/upload-artifact@v4
         with:
           name: published-game-${{ matrix.entry }}

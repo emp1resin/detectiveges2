@@ -107,7 +107,7 @@ addEventListener('pageshow',e=>{if(e.persisted)sync(true);});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pollController?.abort();else sync();});
 setInterval(()=>{if(!document.hidden)sync();},1500);
 function briefRules() {
-  return '<ol class="rules"><li>Назовите имя и профессию своего персонажа. Что рассказать о прошлом, решаете вы.</li><li>В каждом из трёх раундов у вас разные задания. Рассмотрите улику, поговорите с напарником и сохраните своё наблюдение. Любую находку можно снова открыть в досье.</li><li>После первых двух раундов решите вместе, что спросить у архива. Один игрок записывает вопрос, остальные читают его и подтверждают.</li><li>В конце назовите виновного и покажите, как улики это доказывают. Если доказательств мало, дело можно оставить открытым.</li></ol>';
+  return '<ol class="rules"><li>Назовите имя и профессию своего персонажа. Что рассказать о прошлом, решаете вы.</li><li>В каждом из трёх раундов у вас разные задания. Рассмотрите улику, поговорите с напарником и сохраните своё наблюдение. Запись в блокноте видите только вы. Чтобы показать находку, выберите человека или общую доску. Любую полученную улику можно снова открыть в досье.</li><li>После первых двух раундов решите вместе, что спросить у архива. Один игрок записывает вопрос, остальные читают его и подтверждают.</li><li>В конце назовите виновного и покажите, как улики это доказывают. Если доказательств мало, дело можно оставить открытым.</li></ol>';
 }
 function cover(form){
   return '<section class="entry game-entry"><h1>Детективная игра</h1>'+form+'</section>';
@@ -175,7 +175,8 @@ function sceneAudio(id, fallback){
   const label=cue?cue.title+' · '+cue.actor:room?.docs?.[id]?.title||'Запись из досье';
   const number=cue?.id||(id==='veraTape'?'12':id==='levTape'?'14':null);
   if(!number||!room.voices.some(v=>v.id===number))return '';
-  return '<audio class="audio" aria-label="'+escape(label)+'" preload="metadata" controls data-media="voice-'+escape(number)+'"></audio>';
+  return '<div data-audio-slot><span class="meta" role="status">Загружаем запись…</span>'+
+    '<audio hidden class="audio" aria-label="'+escape(label)+'" preload="metadata" controls data-media="voice-'+escape(number)+'"></audio></div>';
 }
 function introduction(replay=false){
   const r=room.me.role;
@@ -193,18 +194,7 @@ function messages(items,canReply=false){
     (canReply&&room.me.active&&room.phase!=='done'&&person(n.from)?.active?button('Ответить отправителю','reply-to','quiet',n.id):'')+'</article>').join('')+'</div>';
 }
 // Titles name the question on this player's assignment. They contain no answer.
-const taskTitles={
-  'Ася':['Что попало в каждую камеру?','Выполнили ли просьбу Веры?','Который час был в студии?'],
-  'Тимур':['Что слышно в двух записях?','С какой секунды искать звук?','Когда прозвучал крик?'],
-  'Надя':['О чём спрашивали Льва?','Кому предназначались деньги?','Чьё это время — часов или камеры?'],
-  'Миша':['Кого видно за монитором?','Что осталось за краем кадра?','Что обрезали на снимке Веры?'],
-  'Лада':['О чём ещё спросить свидетеля?','За что расписался Егор?','Чем проверить слова свидетеля?'],
-  'Давид':['Что закрыто сгибом расписки?','Кому перечислили деньги?','Речь об одном платеже или о двух?'],
-  'Рая':['Что семье до сих пор не объяснили?','Что ответить Егору?','Кто распорядился деньгами?'],
-  'Пётр':['Что разрешил Егор своей подписью?','Можно ли снова напечатать портрет?','Что именно подписал Егор?'],
-  'Женя':['Кого вы узнали без подписи?','Как найти целый кадр?','В каком дубле появился этот кадр?'],
-  'Костя':['Как подписать эти два снимка?','Какой кадр попросить у архива?','За какие имена вы можете поручиться?']
-};
+
 function progressLine(){
   const n=room.round||1;
   return '<div class="round-progress" aria-label="Раунд '+n+' из 3">'+[1,2,3].map(i=>'<span class="'+(i<n?'finished':i===n?'current':'')+'"></span>').join('')+'</div>';
@@ -224,7 +214,7 @@ function handedOver(jobs){
 function printPage(d){
   const mirrored=d.printSide==='A';
   return '<figure class="print-proof"><div class="print-photo"><img data-media="prospekt" alt="'+
-    (mirrored?'Оттиск А. Слева от окна лестничный марш, справа зелёный кран.':'Оттиск Б. Слева от окна зелёный кран, справа лестничный марш.')+
+    escape(d.imageAlt)+
     '"'+(mirrored?' class="print-reversed"':'')+'></div><figcaption><strong>'+escape(d.stamp)+'</strong><span>Строка под семейным портретом</span>«'+escape(d.credit)+'»</figcaption></figure>';
 }
 function printAttribution(){
@@ -235,20 +225,20 @@ function printAssignment(m){
   const witness=m.printWork.seat==='witness',peer=person(m.printWork.peer);
   const own=m.notes.find(n=>n.round===1&&n.print);
   const other=room.boardNotes.find(n=>n.round===1&&n.from!==m.id&&n.refs?.some(ref=>['proofA','proofB','proofMail'].includes(ref)));
-  const question=witness?'Какой оттиск совпадает с залом?':'Что именно разрешил Егор?';
-  const introduction='<p>К вечеру памяти готовили буклет. Родным сказали, что Егор разрешил убрать имя матери из подписи к её портрету. Сохранились два оттиска одной страницы и ответ Егора.</p>';
+  const {question,introduction,instruction}=m.printWork.page;
+
   const partner=peer?.active?'<p class="partner"><span>В паре с вами</span><strong>'+escape(peer.name)+'</strong></p>':'<p>Напарник на паузе. Переданные материалы остались в вашем досье.</p>';
-  const home=room.mode==='duo'?'<details data-fold="print-rehearsal"><summary>Проверяем дома</summary><p>Для домашней репетиции замените вид из зала контрольной фотографией. В очной партии сравните оттиски с самим Проспектом.</p><img class="photo" data-media="prospekt" alt="Контрольный вид в сторону полукруглого остекления. Кран слева, марш справа."></details>':'';
-  const material=witness?'<p>На Проспекте повернитесь к полукруглому остеклению. Сверьте кран и белый лестничный марш с обоими оттисками. Как подписан портрет на той странице, которая совпала?</p>'+printPage(room.docs.proofA)+printPage(room.docs.proofB)+home+
+  const home=witness&&room.mode==='duo'?'<details data-fold="print-rehearsal"><summary>Проверяем дома</summary><p>Для домашней репетиции замените вид из зала контрольной фотографией. В очной партии сравните оттиски с самим Проспектом.</p><img class="photo" data-media="prospekt" alt="'+escape(room.docs.proofB.referenceAlt)+'"></details>':'';
+  const material=witness?paragraphs(instruction)+printPage(room.docs.proofA)+printPage(room.docs.proofB)+home+
     '<details data-fold="print-closed"><summary>Если с вашей точки не видно</summary><p>Останьтесь на доступной части Проспекта и сместитесь вдоль прохода так, чтобы различить обе детали. Если одна закрыта, сохраните, что удалось увидеть, и отметьте сомнение.</p></details>':
-    '<p>У вас переписка, у напарника — оттиски. Найдите номер заказа в обоих источниках. Прочитайте ответ Егора и вместе установите, какая подпись осталась на согласованной странице.</p>'+evidenceBody('proofMail');
+    paragraphs(instruction)+evidenceBody('proofMail');
   const choice=witness?'<label class="field">Какой вид совпал?<select name="choice" required><option value="">Выберите после сверки</option><option value="proofA">Оттиск А</option><option value="proofB">Оттиск Б</option><option value="unknown">Пока установить не удалось</option></select></label>':'';
   const form='<form class="form" data-form="print" data-persist>'+choice+
     area(witness?'По каким деталям это видно?':'Как письмо связано с оттисками и что из него следует?','text',true,450)+submit(own?'Передать уточнение':'Передать на общую доску')+'</form>';
   const finding=other?'<section class="record"><h2>Запись напарника</h2>'+paragraphs(other.text)+sourceButtons(other.refs)+'</section>':'';
   const saved=own?'<section class="record"><h2>Ваша запись на общей доске</h2>'+paragraphs(own.text)+'</section>':'';
   const done=own?((peer?.active?'<input type="hidden" data-partner value="'+escape(peer.id)+'">':'')+button('Закончить ход','ready','primary')):'';
-  return progressLine()+heading('Раунд 1 · Буклет вечера памяти',question)+introduction+partner+material+finding+saved+
+  return progressLine()+heading('Раунд 1 · Буклет вечера памяти',question)+paragraphs(introduction)+partner+material+finding+saved+
     (own?'<details data-fold="print-edit"><summary>Уточнить наблюдение</summary>'+form+'</details>':form)+done+printAttribution();
 }
 function inspectionAssignment(m){
@@ -256,12 +246,18 @@ function inspectionAssignment(m){
   const field=seat==='witness',roof=room.round===2,peer=person(peerId);
   const own=m.notes.find(n=>n.round===room.round&&n.inspection);
   const other=room.boardNotes.find(n=>n.round===room.round&&n.refs?.includes(otherRef));
-  const title=roof?(field?'К какому зданию относятся трубы?':'Можно ли датировать страницу по обложке?'):(field?'Как найти ту же секунду на другой камере?':'Какую полосу поднять из архива?');
-  const lead=roof?'Вере прислали страницу без имени Али и сослались на папку первого выпуска. В 2013 году подпись уже выглядела так же?':'Спор о буклете объясняет, почему заподозрили Егора. Где он был, когда упала Вера? У вас записи двух камер. Найдите на них один и тот же момент.';
-  const instruction=roof?(field?'У стойки информации найдите макет с набережной. Найдите на нём воду и фасад с высокими окнами. Сравните с фотографией, с какой стороны видны эти окна и к какому зданию относятся трубы за крышей. Передайте напарнику две детали, по которым узнали место.':'Возьмите у напарника номер листа и описание того, где стоят трубы. Сверьте номер с описью, а вид здания — с датой в хронике. Какой вывод о подписи под портретом вы готовы сообщить семье?'):(field?'Прочтите напарнику всё, что видно у края стола. Попросите его найти эту деталь в журнале. Какой кадр нужно сравнить с общим планом, чтобы узнать, кто сидел за столом?':'Узнайте, какая деталь видна на общей камере. Сверьтесь с журналом и решите, какую полосу запросить. Архив пришлёт выбранный кадр вам обоим.');
-  const blocked=roof&&field?'<details data-fold="roof-alternative"><summary>'+(room.mode==='duo'?'Репетиция дома или макет недоступен':'Если с доступной стороны не видно')+'</summary><p>Можно записать, какую деталь вы не смогли увидеть. Для сверки дома или при закрытом обзоре есть описание здания: четыре воздухозаборные трубы стоят на бывшей электростанции, главный фасад которой выходит на Болотную набережную. Если воспользовались описанием, укажите это в ответе.</p></details>':'';
+  const title=m.inspection.page.title;
+  const lead=m.inspection.page.lead;
+  const instruction=m.inspection.page.instruction;
+  const blocked=roof&&field?'<details data-fold="roof-alternative"><summary>'+(room.mode==='duo'?'Репетиция дома или макет недоступен':'Если с доступной стороны не видно')+'</summary><p>'+escape(m.inspection.page.alternative)+'</p></details>':'';
   const choice=!roof&&!field?'<label class="field">Какую полосу запросить?<select name="choice" required><option value="">Выберите после разговора</option><option value="first">Первый дубль</option><option value="second">Второй дубль</option><option value="both">Обе для сравнения</option></select></label>':'';
-  const prompt=roof?(field?'Какие детали вы сопоставили?':'Что можно установить о дате листа?'):(field?'Какой признак связывает две записи?':'Почему вы запрашиваете эту полосу?');
+  const prompt=m.inspection.page.prompt;
+  const sightline=roof?'':'<p>'+(field?
+    'Встаньте у края Проспекта, откуда видны два неподвижных ориентира. Назовите напарнику один. Второй пока держите в секрете. Когда он опишет свой кадр, скажите, что осталось за его границей.':
+    'Сместитесь вдоль Проспекта. Наведите камеру телефона на ориентир напарника и приблизьте его так, чтобы в кадре осталась одна деталь. Снимать не нужно. Опишите напарнику края кадра.')+
+    ' Запишите в наблюдении, чего по узкому кадру установить нельзя.</p>';
+  const sightlineHelp=!sightline?'':room.mode==='duo'?
+    '<details data-fold="camera-viewpoints"><summary>Проверить два ракурса на месте или дома</summary>'+sightline+'<p>Дома подойдут два предмета, которые видны с разных концов комнаты.</p></details>':sightline;
   const form='<form class="form" data-form="inspection" data-persist>'+choice+area(prompt,'text',true,650)+submit(own?'Передать уточнение':choice?'Запросить и показать команде':'Передать на общую доску')+'</form>';
   const finding=other?'<section class="record"><h2>Запись напарника</h2>'+paragraphs(other.text)+sourceButtons(other.refs)+'</section>':'';
   const saved=own?'<section class="record"><h2>Ваша запись на общей доске</h2>'+paragraphs(own.text)+sourceButtons(own.refs.filter(id=>id!==ref))+'</section>':'';
@@ -272,7 +268,7 @@ function inspectionAssignment(m){
   const ancillary='<details data-fold="inspection-role"><summary>Другие материалы вашей роли</summary>'+paragraphs(m.task.prompt)+sourceButtons(m.task.grant)+voiceRows(voices)+button('Запросить архив','ask','secondary',m.task.grant[0]||ref)+'</details>';
   return progressLine()+heading('Раунд '+room.round+' · '+(roof?'Архив семьи':'Камеры студии'),title)+paragraphs(lead)+
     (peer?.active?'<p class="partner"><span>В паре с вами</span><strong>'+escape(peer.name)+'</strong></p>':'<p>Проверьте переданные материалы в своём досье.</p>')+
-    paragraphs(instruction)+evidenceBody(ref)+blocked+finding+saved+(own?'<details data-fold="inspection-edit"><summary>Уточнить наблюдение</summary>'+form+'</details>':form)+done+answer+ancillary+extra;
+    sightlineHelp+paragraphs(instruction)+evidenceBody(ref)+blocked+finding+saved+(own?'<details data-fold="inspection-edit"><summary>Уточнить наблюдение</summary>'+form+'</details>':form)+done+answer+ancillary+extra;
 }
 function task(){
   const m=room.me,job=m.task,docs=Object.keys(room.docs);
@@ -308,7 +304,7 @@ function task(){
   const recentVoices=(room.voices||[]).filter(v=>!v.doc&&Number(v.id)>=8&&Number(v.id)<=13&&room.round===2);
   const prev=room.history.at(-1);
   const assignment=panel(prompt+location+extra,'lead-panel assignment');
-  return progressLine()+heading('Раунд '+room.round+' из 3 · '+m.role.name,m.ready?'Вы закончили ход':(taskTitles[m.role.name]?.[room.round-1]||'Ваше поручение'))+
+  return progressLine()+heading('Раунд '+room.round+' из 3 · '+m.role.name,m.ready?'Вы закончили ход':(job.title||'Ваше поручение'))+
     (m.ready?readiness():'')+
     (prev?'<details class="archive-answer" data-fold="last-answer" open><summary>Ответ на вопрос совета</summary><blockquote>'+escape(prev.question)+'</blockquote>'+paragraphs(prev.answer)+sourceButtons(prev.refs||[])+'</details>':'')+
     (recentVoices.length?'<details class="archive-answer" data-fold="round-voices"><summary>Записи к этому ходу</summary>'+voiceRows(recentVoices)+'</details>':'')+
@@ -393,7 +389,7 @@ function photoDesk(){
   const d=room.docs[view.id],frame=view.frame||'both';
   if(!d?.image)return button('К материалу','close','quiet');
   const frameLabels={both:'Оба снимка',upper:'Верхний снимок',lower:'Нижний снимок'};
-  const frameText={both:'Вверху двое у микрофона, внизу женщина у монитора.',upper:'Двое сидят за столом у микрофона и держат листы.',lower:'Женщина у монитора с листом в руке. Справа видна часть тёмного рукава.'};
+  const frameText=d.frameText;
   return button('К материалу','close','quiet')+heading('Утренняя пересылка','Снимки без подписи')+
     '<div class="photo-desk"><div class="frame-controls" role="group" aria-label="Какой снимок показать">'+Object.entries(frameLabels).map(([k,label])=>button(label,'frame','frame-choice',k,'aria-pressed="'+(k===frame)+'"')).join('')+
     '</div><figure class="frame-window frame-'+escape(frame)+'"><img data-media="collage" alt="'+escape(frameText[frame])+'"></figure></div>';
@@ -401,11 +397,11 @@ function photoDesk(){
 function evidenceBody(id,preview=false){
   const d=room.docs[id];
   if(d.printSide)return printPage(d)+printAttribution();
-  if(d.sceneImage)return '<article class="source-sheet stack"><p class="source-stamp">'+escape(d.stamp)+'</p><figure><img class="photo" data-media="roof" alt="Вид через воду на длинный корпус с высокими окнами, стеклянной крышей и трубами."><figcaption>Ф-14/6 · страница из папки первого выпуска</figcaption></figure>'+paragraphs(d.body)+'<details data-fold="roof-credit"><summary>О фотографии</summary><p>Фото здания — <a href="https://commons.wikimedia.org/wiki/File:GES-2_location_in_Moscow.jpg" target="_blank" rel="noopener">Lapchenko</a>, <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>. Уменьшено для телефона. Архивная страница создана для игры.</p></details></article>';
+  if(d.sceneImage)return '<article class="source-sheet stack"><p class="source-stamp">'+escape(d.stamp)+'</p><figure><img class="photo" data-media="roof" alt="'+escape(d.imageAlt)+'"><figcaption>'+escape(d.imageCaption)+'</figcaption></figure>'+paragraphs(d.body)+'<details data-fold="roof-credit"><summary>О фотографии</summary><p>Фото здания — <a href="https://commons.wikimedia.org/wiki/File:GES-2_location_in_Moscow.jpg" target="_blank" rel="noopener">Lapchenko</a>, <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>. Уменьшено для телефона. Архивная страница создана для игры.</p></details></article>';
   const voices=(room.voices||[]).filter(v=>v.doc===id);
   const audio=voices.length?'':sceneAudio(id,d.audio);
   if(d.image){
-    return '<article class="contact-sheet stack">'+(preview?'<h3>'+escape(d.title)+'</h3>':'')+'<figure><img class="evidence-image" data-media="collage" alt="Два снимка. Вверху двое за столом. Внизу Вера читает лист у монитора. Лица за монитором не видно."><figcaption>'+escape(d.stamp)+'</figcaption></figure>'+
+    return '<article class="contact-sheet stack">'+(preview?'<h3>'+escape(d.title)+'</h3>':'')+'<figure><img class="evidence-image" data-media="collage" alt="'+escape(d.imageAlt)+'"><figcaption>'+escape(d.stamp)+'</figcaption></figure>'+
       (!preview?button('Показать снимки без подписи','photo-desk','secondary',id):'')+
       '<details data-fold="sender-'+escape(id)+'"><summary>Что написал отправитель</summary><blockquote>'+escape(d.caption)+'</blockquote></details>'+
       '<details data-fold="witnesses-'+escape(id)+'"><summary>Кого опознали на снимках</summary>'+paragraphs(d.body)+'</details></article>';
@@ -432,6 +428,7 @@ function refreshComparison(form){
   const other=form.elements.other.value, doc=room.docs[other];
   const output=form.querySelector('[data-compare-source]');
   output.innerHTML=doc&&other!==view.id?evidenceBody(other,true):'';
+  loadCaseMedia(output);
   const actions=form.querySelector('[data-compare-actions]');
   if(actions)actions.hidden=!doc||other===view.id;
   if(doc?.photo)showPhoto(other,output.querySelector('[data-compare-photo]'));
@@ -542,23 +539,31 @@ function voiceRows(rows,fallback='',documentText=''){
   }).join('');
 }
 let mediaOwner='',mediaFiles=new Map();
-function loadCaseMedia(){
+function loadCaseMedia(container=app){
   const owner=room?code+':'+token:'';
   if(mediaOwner!==owner){
     for(const entry of mediaFiles.values())entry.then(url=>URL.revokeObjectURL(url)).catch(()=>{});
     mediaFiles=new Map();mediaOwner=owner;
   }
   if(!room)return;
-  for(const el of app.querySelectorAll('[data-media]')){
+  for(const el of container.querySelectorAll('[data-media]')){
+    if(el.getAttribute('src'))continue;
     const key=el.dataset.media,files=mediaFiles;
+    const audioStatus=el.closest('[data-audio-slot]')?.querySelector('[role="status"]');
     if(!files.has(key)){
       const request=apiFetch(roomsUrl('/media/'+key),{headers:{Authorization:'Bearer '+token}})
         .then(async res=>{if(!res.ok)throw Error('Материал не загрузился.');return URL.createObjectURL(await res.blob());});
       files.set(key,request);
       request.catch(()=>files.delete(key));
     }
-    files.get(key).then(url=>{if(el.isConnected&&mediaOwner===owner)el.src=url;}).catch(()=>{
-      if(el.isConnected&&mediaOwner===owner)notify('Материал не загрузился. Откройте его ещё раз.');
+    files.get(key).then(url=>{
+      if(!el.isConnected||mediaOwner!==owner)return;
+      el.src=url;
+      if(audioStatus){audioStatus.hidden=true;el.hidden=false;}
+    }).catch(()=>{
+      if(!el.isConnected||mediaOwner!==owner)return;
+      if(audioStatus)audioStatus.innerHTML='Не удалось загрузить запись. '+button('Попробовать ещё раз','retry-recording','quiet');
+      else notify('Материал не загрузился. Откройте его ещё раз.');
     });
   }
 }
@@ -832,6 +837,10 @@ app.addEventListener('change',e=>{
 app.addEventListener('click',async e=>{
   const el=e.target.closest('[data-act]');if(!el)return;
   const k=el.dataset.act,v=el.dataset.val||'';
+  if(k==='retry-recording'){
+    const slot=el.closest('[data-audio-slot]');
+    slot.querySelector('[role="status"]').textContent='Загружаем запись…';loadCaseMedia(slot);return;
+  }
   if(pending){
     if(k==='tab'){
       pendingTab=v;requestProgress.textContent='Открываем «'+el.textContent.trim()+'» после сохранения…';requestProgress.hidden=false;
