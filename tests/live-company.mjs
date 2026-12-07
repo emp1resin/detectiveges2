@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {setTimeout as delay} from 'node:timers/promises';
+import {readFile} from 'node:fs/promises';
 
 if (!process.env.QUEST_SERVICE) throw Error('Укажите QUEST_SERVICE с адресом сервера открытого дела.');
 const service = new URL(process.env.QUEST_SERVICE);
@@ -79,6 +80,49 @@ async function play(size, verdict) {
     });
     assert.equal(new Set(people.map(p=>p.id)).size,size);
     assert.equal(new Set(people.map(p=>p.role)).size,size);
+    if(size===7){
+      step='личное досье, передача одному коллеге и публикация для всех';
+      const owner=people[profiles.findIndex(s=>s.docs.proofMail)];
+      const [to,third]=people.filter((p,i)=>!profiles[i].docs.proofMail);
+      assert.ok(owner && to && third);
+      const caption='Контрольный кадр '+uid(), privateText='Личное наблюдение '+uid();
+      const uploaded=await fetch(new URL(path+'/photo?caption='+encodeURIComponent(caption),service),{
+        method:'POST',headers:{Origin:origin,Authorization:'Bearer '+owner.claim,'Content-Type':'image/jpeg','X-Action-Id':uid()},
+        body:await readFile(new URL('../public/assets/roof-proof.jpg',import.meta.url)),signal:AbortSignal.timeout(20000)
+      });
+      assert.ok(uploaded.ok,'Фотография сохранилась в личном досье');
+      const {photoId}=await uploaded.json();
+      assert.ok(photoId);
+      const fileStatus=async(p,resource)=>{
+        const reply=await fetch(new URL(path+resource,service),{headers:{Origin:origin,...(p?{Authorization:'Bearer '+p.claim}:{})},signal:AbortSignal.timeout(20000)});
+        await reply.body?.cancel();
+        return reply.status;
+      };
+      await act(owner,'note',{round:1,text:privateText,refs:['proofMail',photoId]});
+      for(const player of [to,third]){
+        const before=await state(player);
+        assert.ok(!before.docs.proofMail && !before.docs[photoId] && !JSON.stringify(before).includes(privateText));
+        assert.equal(await fileStatus(player,'/photo/'+photoId),404);
+      }
+      assert.equal(await fileStatus(null,'/photo/'+photoId),403);
+      await act(owner,'share',{to:to.id,refs:['proofMail',photoId]});
+      const after=await state(to);
+      assert.ok(after.docs.proofMail && after.docs[photoId] && !JSON.stringify(after).includes(privateText));
+      assert.equal(await fileStatus(to,'/photo/'+photoId),200);
+      assert.equal(await fileStatus(third,'/photo/'+photoId),404);
+      assert.ok(!(await state(third)).docs.proofMail);
+      await act(to,'share',{to:'board',refs:['proofMail']});
+      const board=await state(third);
+      assert.ok(board.docs.proofMail && !board.docs[photoId] && !JSON.stringify(board).includes(privateText));
+      const voiceOwner=people[profiles.findIndex(s=>s.docs.audioClip)];
+      const listeners=people.filter((p,i)=>!profiles[i].docs.audioClip);
+      assert.ok(voiceOwner && listeners.length>=2);
+      assert.equal(await fileStatus(listeners[0],'/media/voice-03'),404);
+      await act(voiceOwner,'share',{to:listeners[0].id,refs:['audioClip']});
+      assert.equal(await fileStatus(listeners[0],'/media/voice-03'),200);
+      assert.equal(await fileStatus(listeners[1],'/media/voice-03'),404);
+      console.log('Семь участников. Проверены письмо, личная запись, файл фотографии и запись голоса до и после адресной передачи. При публикации письма фото и пометка остались закрыты.');
+    }
     const paused = size===8 ? people.slice(-2) : [];
     async function majority(active,id,expectedPhase) {
       const threshold = Math.floor(active.length/2)+1;
