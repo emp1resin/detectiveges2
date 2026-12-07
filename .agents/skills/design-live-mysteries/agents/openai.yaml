@@ -1,0 +1,4 @@
+interface:
+  display_name: "Очный детектив"
+  short_description: "Проектирование очных детективов с уликами на площадке"
+  default_prompt: "Используй $design-live-mysteries, чтобы спроектировать и испытать очное расследование."
