@@ -60,7 +60,12 @@ const post=(path,b)=>req(path,{method:'POST',headers:{'Content-Type':'applicatio
 function setRoom(next){
   if(room?.code===next.code&&room.me.id===next.me.id&&room.rev>next.rev)return;
   const old=room;room=next;code=room.code;offline=false;
-  if(old&&(old.phase!==room.phase||old.round!==room.round)){view=null;viewTrail=[];tab='main';clarify='';editDraft=false;noteMsg='';scrollTo(0,0);}
+  if(old&&(old.phase!==room.phase||old.round!==room.round)){
+    const reading=tab==='board'&&(!view||['doc','compare'].includes(view.kind));
+    if(reading&&room.phase!=='done')notify(stage()+'. Материалы остаются открыты.');
+    else {view=null;viewTrail=[];tab='main';scrollTo(0,0);}
+    clarify='';editDraft=false;noteMsg='';
+  }
   if(!old)restoreNavigation();
 }
 function queues(){try{return JSON.parse(store('queue:'+code+':'+token)||'[]');}catch{return [];}}
