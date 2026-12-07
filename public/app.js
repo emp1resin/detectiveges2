@@ -18,7 +18,7 @@ const area=(label,name,required=true,limit=name==='proof'?1700:900)=>'<label cla
 const list=vals=>'<ul class="list">'+vals.map(x=>'<li>'+x+'</li>').join('')+'</ul>';
 let room=null,code=(args.get('room')||quickCode).trim().toUpperCase(),token=code?store('access:'+code):'',homeScreen=quickCode?'quick':code?'join':'home',tab='main',view=null,pending=false,query='',inviteOrigin=location.origin,homeError='',noteMsg='',editDraft=false,clarify='',lastPoll=0,offline=false,syncBusy=false,needPaint=false;
 const cachePhoto=new Map();let noticeTimer,pollController,paintedScreen='',photoDraft=null,photoOwner='',photoDB,photoPreparation;
-let viewTrail=[],legacyDrafts=Boolean(code&&token),returnRequest=null;
+let viewTrail=[],returnRequest=null;
 const requestProgress=document.querySelector('#request-progress');
 let pendingTab='',progressTimer,lockedButtons=[];
 function beginRequest(){
@@ -45,7 +45,7 @@ const stage=()=>room.phase==='lobby'?'Сбор игроков':room.phase==='ver
 function legacyKey(f){return (code||'start')+':'+(room?.round||0)+':'+f.dataset.form+':'+(view?.id||'');}
 function keyForm(f){return legacyKey(f)+':'+(room?.me.id||'')+':'+(view?.note||view?.replyId||'');}
 function saveForm(f){if(!f?.hasAttribute('data-persist'))return;const obj={};for(const e of f.elements){if(!e.name||e.type==='file')continue;if(e.type==='checkbox'){if(!obj[e.name])obj[e.name]=[];if(e.checked)obj[e.name].push(e.value);}else obj[e.name]=e.value;}store('draft:'+keyForm(f),JSON.stringify(obj));}
-function restoreForms(){for(const f of app.querySelectorAll('form[data-persist]')){try{const key='draft:'+keyForm(f);let saved=store(key);if(!saved&&legacyDrafts){const old='draft:'+legacyKey(f);saved=store(old);if(saved){store(key,saved);store(old,null);}}const obj=JSON.parse(saved||'null');if(!obj)continue;for(const e of f.elements){if(!e.name||!(e.name in obj)||e.type==='file')continue;if(e.type==='checkbox')e.checked=obj[e.name].includes(e.value);else if(e.tagName!=='SELECT'||[...e.options].some(o=>o.value===obj[e.name]))e.value=obj[e.name];}}catch{}}}
+function restoreForms(){for(const f of app.querySelectorAll('form[data-persist]')){try{const key='draft:'+keyForm(f);let saved=store(key);const obj=JSON.parse(saved||'null');if(!obj)continue;for(const e of f.elements){if(!e.name||!(e.name in obj)||e.type==='file')continue;if(e.type==='checkbox')e.checked=obj[e.name].includes(e.value);else if(e.tagName!=='SELECT'||[...e.options].some(o=>o.value===obj[e.name]))e.value=obj[e.name];}}catch{}}}
 app.addEventListener('input',e=>saveForm(e.target.form));app.addEventListener('change',e=>saveForm(e.target.form));
 function roomsUrl(s=''){return '/api/rooms/'+code+s;}
 function invite(){const u=new URL(location.pathname,inviteOrigin);u.searchParams.set('room',code);return u.href;}
@@ -173,7 +173,9 @@ function sceneAudio(id, fallback){
   if(!src)return '';
   const cue=room?.voices?.find(row=>row.id===id);
   const label=cue?cue.title+' · '+cue.actor:room?.docs?.[id]?.title||'Запись из досье';
-  return '<audio class="audio" aria-label="'+escape(label)+'" preload="metadata" controls src="'+escape(src)+'"></audio>';
+  const number=cue?.id||(id==='veraTape'?'12':id==='levTape'?'14':null);
+  if(!number||!room.voices.some(v=>v.id===number))return '';
+  return '<audio class="audio" aria-label="'+escape(label)+'" preload="metadata" controls data-media="voice-'+escape(number)+'"></audio>';
 }
 function introduction(replay=false){
   const r=room.me.role;
@@ -221,7 +223,7 @@ function handedOver(jobs){
 }
 function printPage(d){
   const mirrored=d.printSide==='A';
-  return '<figure class="print-proof"><div class="print-photo"><img src="assets/prospekt.jpg" alt="'+
+  return '<figure class="print-proof"><div class="print-photo"><img data-media="prospekt" alt="'+
     (mirrored?'Оттиск А. Слева от окна лестничный марш, справа зелёный кран.':'Оттиск Б. Слева от окна зелёный кран, справа лестничный марш.')+
     '"'+(mirrored?' class="print-reversed"':'')+'></div><figcaption><strong>'+escape(d.stamp)+'</strong><span>Строка под семейным портретом</span>«'+escape(d.credit)+'»</figcaption></figure>';
 }
@@ -235,8 +237,8 @@ function printAssignment(m){
   const other=room.boardNotes.find(n=>n.round===1&&n.from!==m.id&&n.refs?.some(ref=>['proofA','proofB','proofMail'].includes(ref)));
   const question=witness?'Какой оттиск совпадает с залом?':'Что именно разрешил Егор?';
   const introduction='<p>К вечеру памяти готовили буклет. Родным сказали, что Егор разрешил убрать имя матери из подписи к её портрету. Сохранились два оттиска одной страницы и ответ Егора.</p>';
-  const partner=peer?.active?'<p class="partner"><span>В паре с вами</span><strong>'+escape(peer.name)+'</strong></p>':'<p>Напарник на паузе. Его материалы доступны на общей доске.</p>';
-  const home=room.mode==='duo'?'<details data-fold="print-rehearsal"><summary>Проверяем дома</summary><p>Для домашней репетиции замените вид из зала контрольной фотографией. В очной партии сравните оттиски с самим Проспектом.</p><img class="photo" src="assets/prospekt.jpg" alt="Контрольный вид в сторону полукруглого остекления. Кран слева, марш справа."></details>':'';
+  const partner=peer?.active?'<p class="partner"><span>В паре с вами</span><strong>'+escape(peer.name)+'</strong></p>':'<p>Напарник на паузе. Переданные материалы остались в вашем досье.</p>';
+  const home=room.mode==='duo'?'<details data-fold="print-rehearsal"><summary>Проверяем дома</summary><p>Для домашней репетиции замените вид из зала контрольной фотографией. В очной партии сравните оттиски с самим Проспектом.</p><img class="photo" data-media="prospekt" alt="Контрольный вид в сторону полукруглого остекления. Кран слева, марш справа."></details>':'';
   const material=witness?'<p>На Проспекте повернитесь к полукруглому остеклению. Сверьте кран и белый лестничный марш с обоими оттисками. Как подписан портрет на той странице, которая совпала?</p>'+printPage(room.docs.proofA)+printPage(room.docs.proofB)+home+
     '<details data-fold="print-closed"><summary>Если с вашей точки не видно</summary><p>Останьтесь на доступной части Проспекта и сместитесь вдоль прохода так, чтобы различить обе детали. Если одна закрыта, сохраните, что удалось увидеть, и отметьте сомнение.</p></details>':
     '<p>У вас переписка, у напарника — оттиски. Найдите номер заказа в обоих источниках. Прочитайте ответ Егора и вместе установите, какая подпись осталась на согласованной странице.</p>'+evidenceBody('proofMail');
@@ -269,7 +271,7 @@ function inspectionAssignment(m){
   const voices=(room.voices||[]).filter(v=>!v.doc&&Number(v.id)>=8&&Number(v.id)<=13&&roof);
   const ancillary='<details data-fold="inspection-role"><summary>Другие материалы вашей роли</summary>'+paragraphs(m.task.prompt)+sourceButtons(m.task.grant)+voiceRows(voices)+button('Запросить архив','ask','secondary',m.task.grant[0]||ref)+'</details>';
   return progressLine()+heading('Раунд '+room.round+' · '+(roof?'Архив семьи':'Камеры студии'),title)+paragraphs(lead)+
-    (peer?.active?'<p class="partner"><span>В паре с вами</span><strong>'+escape(peer.name)+'</strong></p>':'<p>Материал напарника доступен на доске.</p>')+
+    (peer?.active?'<p class="partner"><span>В паре с вами</span><strong>'+escape(peer.name)+'</strong></p>':'<p>Проверьте переданные материалы в своём досье.</p>')+
     paragraphs(instruction)+evidenceBody(ref)+blocked+finding+saved+(own?'<details data-fold="inspection-edit"><summary>Уточнить наблюдение</summary>'+form+'</details>':form)+done+answer+ancillary+extra;
 }
 function task(){
@@ -394,16 +396,16 @@ function photoDesk(){
   const frameText={both:'Вверху двое у микрофона, внизу женщина у монитора.',upper:'Двое сидят за столом у микрофона и держат листы.',lower:'Женщина у монитора с листом в руке. Справа видна часть тёмного рукава.'};
   return button('К материалу','close','quiet')+heading('Утренняя пересылка','Снимки без подписи')+
     '<div class="photo-desk"><div class="frame-controls" role="group" aria-label="Какой снимок показать">'+Object.entries(frameLabels).map(([k,label])=>button(label,'frame','frame-choice',k,'aria-pressed="'+(k===frame)+'"')).join('')+
-    '</div><figure class="frame-window frame-'+escape(frame)+'"><img src="'+escape(d.image)+'" alt="'+escape(frameText[frame])+'"></figure></div>';
+    '</div><figure class="frame-window frame-'+escape(frame)+'"><img data-media="collage" alt="'+escape(frameText[frame])+'"></figure></div>';
 }
 function evidenceBody(id,preview=false){
   const d=room.docs[id];
   if(d.printSide)return printPage(d)+printAttribution();
-  if(d.sceneImage)return '<article class="source-sheet stack"><p class="source-stamp">'+escape(d.stamp)+'</p><figure><img class="photo" src="'+escape(d.sceneImage)+'" alt="Вид через воду на длинный корпус с высокими окнами, стеклянной крышей и трубами."><figcaption>Ф-14/6 · страница из папки первого выпуска</figcaption></figure>'+paragraphs(d.body)+'<details data-fold="roof-credit"><summary>О фотографии</summary><p>Фото здания — <a href="https://commons.wikimedia.org/wiki/File:GES-2_location_in_Moscow.jpg" target="_blank" rel="noopener">Lapchenko</a>, <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>. Уменьшено для телефона. Архивная страница создана для игры.</p></details></article>';
+  if(d.sceneImage)return '<article class="source-sheet stack"><p class="source-stamp">'+escape(d.stamp)+'</p><figure><img class="photo" data-media="roof" alt="Вид через воду на длинный корпус с высокими окнами, стеклянной крышей и трубами."><figcaption>Ф-14/6 · страница из папки первого выпуска</figcaption></figure>'+paragraphs(d.body)+'<details data-fold="roof-credit"><summary>О фотографии</summary><p>Фото здания — <a href="https://commons.wikimedia.org/wiki/File:GES-2_location_in_Moscow.jpg" target="_blank" rel="noopener">Lapchenko</a>, <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>. Уменьшено для телефона. Архивная страница создана для игры.</p></details></article>';
   const voices=(room.voices||[]).filter(v=>v.doc===id);
   const audio=voices.length?'':sceneAudio(id,d.audio);
   if(d.image){
-    return '<article class="contact-sheet stack">'+(preview?'<h3>'+escape(d.title)+'</h3>':'')+'<figure><img class="evidence-image" src="'+escape(d.image)+'" alt="Два снимка. Вверху двое за столом. Внизу Вера читает лист у монитора. Лица за монитором не видно."><figcaption>'+escape(d.stamp)+'</figcaption></figure>'+
+    return '<article class="contact-sheet stack">'+(preview?'<h3>'+escape(d.title)+'</h3>':'')+'<figure><img class="evidence-image" data-media="collage" alt="Два снимка. Вверху двое за столом. Внизу Вера читает лист у монитора. Лица за монитором не видно."><figcaption>'+escape(d.stamp)+'</figcaption></figure>'+
       (!preview?button('Показать снимки без подписи','photo-desk','secondary',id):'')+
       '<details data-fold="sender-'+escape(id)+'"><summary>Что написал отправитель</summary><blockquote>'+escape(d.caption)+'</blockquote></details>'+
       '<details data-fold="witnesses-'+escape(id)+'"><summary>Кого опознали на снимках</summary>'+paragraphs(d.body)+'</details></article>';
@@ -448,7 +450,7 @@ function sharing(){
   const reply=room.me.inbox.find(item=>item.id===view.replyId);
   const attachments=n?'<p class="meta">'+(n.refs.length>1?'Вместе с записью вы передадите оба материала.':'С записью уйдёт её источник.')+'</p>'+list(n.refs.map(id=>escape(titleOf(id)))):refSelect(refs,view.id||'collage');
   return button('Назад','close','quiet')+heading('Обмен уликами','С кем поделиться?','На общей доске копию увидят все. При личной передаче она попадёт во входящие выбранному коллеге.')+
-    panel('<form class="form" data-form="share" data-persist>'+(reply?'<p class="meta">Вы отвечаете на сообщение от '+escape(who(reply.from))+'</p>'+paragraphs(reply.text):'')+attachments+'<label class="field">Получатель<select name="to"><option value="board">Общая доска</option>'+room.players.filter(p=>p.active&&p.id!==room.me.id).map(p=>'<option value="'+escape(p.id)+'" '+(reply?.from===p.id?'selected':'')+'>'+escape(p.name)+' · '+escape(p.role.job)+(p.bot?' · роль ведёт игра':'')+'</option>').join('')+'</select></label>'+
+    panel('<form class="form" data-form="share" data-persist>'+(reply?'<p class="meta">Вы отвечаете на сообщение от '+escape(who(reply.from))+'</p>'+paragraphs(reply.text):'')+attachments+'<label class="field">Получатель<select name="to" required><option value="" disabled '+(reply?'':'selected')+'>Выберите получателя</option><option value="board">Общая доска</option>'+room.players.filter(p=>p.active&&p.id!==room.me.id).map(p=>'<option value="'+escape(p.id)+'" '+(reply?.from===p.id?'selected':'')+'>'+escape(p.name)+' · '+escape(p.role.job)+(p.bot?' · роль ведёт игра':'')+'</option>').join('')+'</select></label>'+
     (n?'<p class="meta">С копией уйдёт ваша запись</p><p class="quote">'+escape(n.text)+'</p>':area('Сообщение или вопрос (по желанию)','text',false,700))+
     (room.mode==='duo'?'<p class="meta">Если роль ведёт игра, ответ придёт во входящие с уликой этого персонажа.</p>':'')+submit('Отправить копию')+'</form>','entry');
 }
@@ -475,6 +477,7 @@ function council(){
   if(final&&room.me.takeover.length)content+='<details class="fold" data-fold="handed-over"><summary>Поручения, которые вам передали</summary>'+handedOver(room.me.takeover)+'</details>';
   if(room.attempts)content+='<p class="status">Предыдущая формулировка вернулась на обсуждение. У вас ещё одна попытка договориться.</p>';
   const approval=room.voters===2?'Для отправки нужны оба подтверждения.':'Для отправки нужно больше половины голосов активных участников.';
+  if(final&&room.me.active&&!room.archiveRequested)content+=panel('<h2>Оригиналы из архива</h2><p>Команда может запросить семь документов и две записи для сверки. Копии появятся на общей доске.</p>'+button('Запросить оригиналы для команды','requestOriginals','secondary'));
   if(canDraft){
     const text=final?area('Кто, по-вашему, виновен?','who')+area('Какое показание вы проверили?','lie',false)+area('Что известно о мотиве?','why',false)+area('Как улики связаны между собой?','proof',false):area('Что проверим в первую очередь?','text');
     content+='<div class="spread">'+panel('<h2>'+(final?'Версия команды':'Наш вопрос')+'</h2><form class="form" data-form="propose" data-persist data-draft="'+escape(d?.id||'')+'" data-phase="'+escape(room.phase)+'" data-round="'+room.round+'">'+text+
@@ -492,6 +495,7 @@ function council(){
   return content;
 }
 function result(){
+  if(!room.debrief)return heading('Время вышло',room.result.title)+button('Открыть разбор дела','readDebrief','primary');
   const r=room.result||{};
   const voices=(room.voices||[]).filter(v=>Number(v.id)>=15);
   return heading('Итог расследования',r.title||'Итог партии')+
@@ -537,8 +541,29 @@ function voiceRows(rows,fallback='',documentText=''){
     return '<article class="voice-letter stack"><h3>'+escape(v.title)+'</h3><p class="meta">'+escape(v.actor)+'</p>'+clip+(alreadyPrinted?'':paragraphs(v.line))+'</article>';
   }).join('');
 }
+let mediaOwner='',mediaFiles=new Map();
+function loadCaseMedia(){
+  const owner=room?code+':'+token:'';
+  if(mediaOwner!==owner){
+    for(const entry of mediaFiles.values())entry.then(url=>URL.revokeObjectURL(url)).catch(()=>{});
+    mediaFiles=new Map();mediaOwner=owner;
+  }
+  if(!room)return;
+  for(const el of app.querySelectorAll('[data-media]')){
+    const key=el.dataset.media,files=mediaFiles;
+    if(!files.has(key)){
+      const request=apiFetch(roomsUrl('/media/'+key),{headers:{Authorization:'Bearer '+token}})
+        .then(async res=>{if(!res.ok)throw Error('Материал не загрузился.');return URL.createObjectURL(await res.blob());});
+      files.set(key,request);
+      request.catch(()=>files.delete(key));
+    }
+    files.get(key).then(url=>{if(el.isConnected&&mediaOwner===owner)el.src=url;}).catch(()=>{
+      if(el.isConnected&&mediaOwner===owner)notify('Материал не загрузился. Откройте его ещё раз.');
+    });
+  }
+}
 function draw(){
-  if(!room){document.body.dataset.screen=(['quick','home'].includes(homeScreen)||(homeScreen==='join'&&args.get('room')&&code))?'cover':'entry';app.innerHTML=home();return;}
+  if(!room){loadCaseMedia();document.body.dataset.screen=(['quick','home'].includes(homeScreen)||(homeScreen==='join'&&args.get('room')&&code))?'cover':'entry';app.innerHTML=home();return;}
   document.body.dataset.screen=room.phase==='lobby'?'lobby':view?.kind||(tab!=='main'?tab:room.phase==='done'?'done':!room.me.intro?'brief':room.phase);
   const screen=currentScreen();
   const open=screen===paintedScreen?new Set([...app.querySelectorAll('details[data-fold][open]')].map(el=>el.dataset.fold)):null;
@@ -564,6 +589,7 @@ function draw(){
   const pendingCount=queues().length;
   app.innerHTML=(room.phase==='lobby'?'':tabnav())+(offline?'<p class="error" role="status">Связь с комнатой прервалась. Ждём подключения.</p>':'')+(pendingCount?'<p class="status">На этом устройстве. Ожидают отправки: '+pendingCount+'.</p>':'')+(noteMsg?'<p class="status" role="status">'+escape(noteMsg)+'</p>':'')+scheduleNote()+body;
   if(open)for(const el of app.querySelectorAll('details[data-fold]'))el.open=open.has(el.dataset.fold);
+  loadCaseMedia();
   restoreForms();
   const comparison=app.querySelector('form[data-form="compare"]');
   if(comparison)refreshComparison(comparison);
@@ -681,7 +707,7 @@ function closeView(){
   view=null;viewTrail=[];clarify='';noteMsg='';draw();scrollTo(0,0);
 }
 function enterRoom(received,claim){
-  legacyDrafts=false;token=claim;setRoom(received);
+  token=claim;setRoom(received);
   store('access:'+code,token);store('last',code);
   const u=new URL(location.href);u.searchParams.delete('duo');u.searchParams.set('room',code);
   history.replaceState(null,'',u);homeError='';view=null;viewTrail=[];tab='main';scrollTo(0,0);
@@ -853,7 +879,7 @@ app.addEventListener('click',async e=>{
   beginRequest();const before=room.phase;
   try{
     if(k==='discard-photo'){await photoPreparation;await clearPhotoDraft();draw();return;}
-    if(['start','intro','ready','away','back','goal','cover','fastTrack'].includes(k)){
+    if(['start','intro','ready','away','back','goal','cover','fastTrack','requestOriginals','readDebrief'].includes(k)){
       const message={type:k,round:room.round};
       if(k==='goal')message.done=!room.me.goalClaim;
       if(k==='cover')message.player=v;

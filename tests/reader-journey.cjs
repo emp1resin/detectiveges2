@@ -152,6 +152,8 @@ async function run(){
     for(const p of pages)await writeTurn(p,'По одной камере видим событие, по другой проверим лица за столом.');
     for(const p of pages)await click(p,'Закончить ход');
     await a.getByRole('heading',{name:'Кто виновен?'}).waitFor();
+    await click(a,'Запросить оригиналы для команды');
+    await a.getByRole('checkbox',{name:'Две полосы портретной камеры',exact:true}).waitFor();
     const who='Это сделала Инга Ракитина.';
     await a.getByLabel('Кто, по-вашему, виновен?').fill(who);
     await click(a,'Открыть материал Лист съёмки · обе стороны');

@@ -1,4 +1,4 @@
-import {cp,mkdir,readFile,writeFile} from 'node:fs/promises';
+import {mkdir,readFile,writeFile,rm} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
@@ -6,8 +6,9 @@ import path from 'node:path';
 const root=path.dirname(fileURLToPath(import.meta.url));
 const out=path.join(root,'dist','http-pages');
 const fromRoot=name=>readFile(path.join(root,name),'utf8');
+// Clean this generated output so older copies of private exhibits cannot survive a rebuild.
+await rm(out,{recursive:true,force:true});
 await mkdir(path.join(out,'play'),{recursive:true});
-await cp(path.join(root,'public','assets'),path.join(out,'assets'),{recursive:true});
 const style=await fromRoot('public/style.css');
 const styleName='editorial-'+createHash('sha256').update(style).digest('hex').slice(0,12)+'.css';
 await writeFile(path.join(out,styleName),style);

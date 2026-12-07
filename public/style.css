@@ -258,7 +258,7 @@ body[data-screen="cover"] .shell { max-width:74rem; }
 .source { grid-template-columns:2.6rem minmax(0,1fr) 1rem; grid-template-areas:"mark title arrow" "mark kind arrow"; gap:.12rem .75rem; padding:.63rem .15rem; }
 .source-mark,.source-shot { display:grid; grid-area:mark; place-items:center; align-self:center; justify-self:start; width:2.55rem; height:2.65rem; }
 .source-mark { border:1px solid var(--strong-line); border-top:3px solid var(--ink); color:var(--ink); background:var(--paper); font:600 .78rem/1 var(--mono); }
-.source-shot { background:#333 url("assets/dossier.webp") left bottom / auto 200% no-repeat; }
+.source-shot { background:#333; }
 .source-arrow { color:var(--ink); }
 .source-name { line-height:1.28; }
 .contact-sheet,.photo-desk { background:var(--night); color:var(--light-ink); padding:clamp(.65rem,2.4vw,1.35rem); }

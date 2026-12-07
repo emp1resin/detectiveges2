@@ -32,8 +32,8 @@ async function run(){
     const reader=pages.find(page=>page!==scout);
     assert.equal(await reader.locator('.print-proof').count(),0);
     assert.equal(await scout.getByText('Ответ Егора в той же переписке.',{exact:false}).count(),0);
-    await scout.locator('.print-proof img').first().evaluate(el=>el.decode());
-    assert.equal(await scout.locator('.print-proof img').first().evaluate(el=>el.naturalWidth),1600);
+    await scout.locator('.print-proof img[src]').first().evaluate(el=>el.decode());
+    assert.equal(await scout.locator('.print-proof img[src]').first().evaluate(el=>el.naturalWidth),1600);
     for(const page of pages)assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'экран вместился по ширине');
     await scout.getByLabel('Какой вид совпал?').selectOption('proofA');
     await scout.getByLabel('По каким деталям это видно?').fill('Сначала я сравнил кран, стоя спиной к окну. Выбираю А.');
@@ -58,11 +58,11 @@ async function run(){
     await click(reader,'Досье');
     await reader.getByRole('button',{name:/^Наряд типографии/}).first().waitFor();
     await reader.getByRole('button',{name:/^Буклет вечера памяти · оттиск Б/}).first().click();
-    await reader.locator('.print-proof img').first().evaluate(el=>el.decode());
+    await reader.locator('.print-proof img[src]').first().evaluate(el=>el.decode());
     for(const page of pages)await click(page,'Мой ход');
     await reader.getByRole('heading',{name:'К какому зданию относятся трубы?'}).waitFor();
     const leaf=reader,archive=scout;
-    await leaf.getByRole('img',{name:/Вид через воду/}).evaluate(el=>el.decode());
+    await leaf.locator('img[data-media=roof][src]').evaluate(el=>el.decode());
     assert.equal(await leaf.getByText('Из городской хроники', {exact:false}).count(),0);
     await leaf.getByText('Репетиция дома или макет недоступен',{exact:true}).click();
     await leaf.getByLabel('Какие детали вы сопоставили?').fill('Дома сверила описание. Высокие окна выходят к воде, трубы за той же крышей. На листе Ф-14/6.');
@@ -93,6 +93,7 @@ async function run(){
     await scout.getByText(/слева Егор Синицын, справа Лев Громов/).first().waitFor();
     await click(scout,'Мой ход');
     for(const page of pages)await click(page,'Закончить ход');
+    await click(reader,'Запросить оригиналы для команды');
     await reader.getByLabel('Кто, по-вашему, виновен?').fill('Это сделала Инга Ракитина.');
     await reader.getByLabel('Какое показание вы проверили?').fill('Инга утверждала, что сидела за столом в момент падения. За столом тогда были Егор и Лев.');
     await reader.getByLabel('Что известно о мотиве?').fill('Инга направила семейную выплату на лечение выживших. Вера утвердила титры без Али.');

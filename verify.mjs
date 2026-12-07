@@ -83,6 +83,7 @@ async function play(size,success){
       }
     }
   }
+  await action(reporter,{type:'requestOriginals'});
   const before=await state(reporter);
   assert.equal(before.phase,'verdict');assert.equal(before.voters,present.length);
   for(const id of ['sheet','wide','portraits','veraTape','levTape'])assert.ok(before.board.includes(id));
@@ -125,7 +126,8 @@ async function crossDevice(size){
   db.close();db=createStore(dir);
   assert.ok((await state(host)).board.includes(photoId));assert.ok((await state(other)).me.inbox.length);
   assert.equal((await request(path+'?since='+restored.rev,'GET',null,other.claim)).status,204);
-  const audio=await handle(new Request(url+'/assets/vera.wav',{headers:{range:'bytes=0-43'}}),db,staticFile);
+  assert.equal((await request('/assets/vera.wav','GET',null,host.claim)).status,404);
+  const audio=await handle(new Request(url+path+'/media/voice-01',{headers:{authorization:'Bearer '+host.claim,range:'bytes=0-43'}}),db,staticFile);
   assert.equal(audio.status,206);assert.equal((await audio.arrayBuffer()).byteLength,44);
   assert.ok(source.players.filter(x=>x.bot).length===size-2);
 }

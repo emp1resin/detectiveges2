@@ -1,4 +1,4 @@
-import {createRoom,joinRoom,restore,requestReturn,advanceClock,saveVoiceAccess,check,GameError,randomHex,act,summary,addPhoto} from './game.mjs';
+import {createRoom,joinRoom,restore,requestReturn,advanceClock,saveVoiceAccess,check,GameError,randomHex,act,summary,addPhoto,playableFile} from './game.mjs';
 function json(obj,status=200){return new Response(JSON.stringify(obj),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});}
 function roomCode(){const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';return Array.from(crypto.getRandomValues(new Uint8Array(6)),n=>alphabet[n%alphabet.length]).join('');}
 const token=req=>(req.headers.get('authorization')??'').replace(/^Bearer /i,'');
@@ -52,8 +52,21 @@ async function update(store,code,change){
 export async function handle(request,store,serveStatic){
   try{
     const url=new URL(request.url),path=url.pathname,method=request.method;
+    if(path.startsWith('/assets/'))return new Response(null,{status:404});
     if(!path.startsWith('/api/'))return await serveStatic(request);
-    if(path==='/api/health')return json({ok:true,game:'perekat',version:'open-case-5'});
+    const media=path.match(/^\/api\/rooms\/([A-Z2-9]{6})\/media\/(voice-\d\d|collage|prospekt|roof)$/);
+    if(media&&['GET','HEAD'].includes(method)){
+      const r=await existing(store,media[1]),p=requireMember(r,token(request));
+      const file=playableFile(r,p,media[2]);
+      check(file,'Материал не открыт.',404);
+      const h=new Headers();
+      if(request.headers.has('range'))h.set('Range',request.headers.get('range'));
+      const data=await serveStatic(new Request(new URL('/'+file,url),{method,headers:h}));
+      const headers=new Headers(data.headers);
+      headers.set('Cache-Control','private, no-store');headers.set('Vary','Authorization');
+      return new Response(data.body,{status:data.status,headers});
+    }
+    if(path==='/api/health')return json({ok:true,game:'perekat',version:'open-case-private-media-1'});
     if(path==='/api/connect'&&method==='GET')return json({origin:store.inviteOrigin?.(url)??url.origin});
     const origin=request.headers.get('origin');
     if(method==='POST'&&origin)check(origin===url.origin||store.allowsOrigin?.(origin),'Эта комната открыта на другом адресе.',403);

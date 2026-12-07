@@ -101,7 +101,7 @@ function council(room, pair, question) {
   for(const player of pair){
     const view=summary(room,player), reply=view.history.at(-1);
     assert.equal(reply.question,question.text);
-    assert.ok(reply.refs.length&&reply.refs.every(id=>view.docs[id]&&view.board.includes(id)));
+    assert.ok((reply.refs.length||question.branch==='neutral')&&reply.refs.every(id=>view.docs[id]&&view.board.includes(id)));
     if(question.release)assert.equal(reply.refs[0],question.release);
   }
 }
@@ -152,6 +152,7 @@ for (const size of [7, 8, 9, 10]) {
           council(room, pair, second);
           checkOtherSource(room, pair, secondQuestions);
           finishRound(room, pair, 3);
+          act(room,pair[0],{type:'requestOriginals'});
           for (const p of pair) {
             const view = summary(room, p);
             assert.equal(view.phase, 'verdict');

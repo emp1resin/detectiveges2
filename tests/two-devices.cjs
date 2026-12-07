@@ -310,7 +310,8 @@ async function listen(a, doc, file, seconds, phrase) {
   const voices = p.locator('details[data-fold="voices"]');
   if (!(await voices.evaluate(el => el.open))) await voices.locator('summary').click();
   await action(voices, 'doc', doc).click();
-  const audio = p.locator('#app audio[src$="/' + file + '"]');
+  const key=doc==='veraTape'?'voice-12':'voice-14';
+  const audio = p.locator('#app audio[data-media="'+key+'"][src^="blob:"]');
   const media = await audio.evaluate(async el => {
     const response = await fetch(el.src, {cache: 'no-store'});
     const bytes = await response.arrayBuffer();
@@ -319,7 +320,7 @@ async function listen(a, doc, file, seconds, phrase) {
       hash: Array.from(hash, n => n.toString(16).padStart(2, '0')).join('')};
   });
   assert.equal(media.status, 200);
-  assert.ok(new URL(media.url).pathname.endsWith('/assets/' + file));
+  assert.ok(media.url.startsWith('blob:'));
   const master = await fs.readFile(path.join(__dirname, '..', 'public', 'assets', file));
   assert.equal(media.hash, createHash('sha256').update(master).digest('hex'));
   assert.ok((await p.locator('#app').textContent()).includes(phrase));
@@ -335,11 +336,11 @@ async function listen(a, doc, file, seconds, phrase) {
     }
   });
   if (needsTap) await audio.click({position: {x: 4, y: 3}});
-  await p.waitForFunction(file => {
-    const sound = document.querySelector('#app audio[src$="/' + file + '"]');
+  await p.waitForFunction(key => {
+    const sound = document.querySelector('#app audio[data-media="' + key + '"]');
     if (sound?.dataset.playError) throw Error(sound.dataset.playError);
     return sound && !sound.paused && sound.currentTime > 0.12;
-  }, file);
+  }, key);
   assert.ok(Math.abs((await audio.evaluate(el => el.duration)) - seconds) < 0.15);
   await tab(p, 'main');
 }
@@ -434,6 +435,7 @@ async function runCase(engine, root, site, playwright) {
     await finishRound(actors, ['Сравним две полосы с полным листом съёмки.', 'Отметка времени встречается в обоих дублях.']);
 
     step = 'вердикт';
+    await command(h,()=>action(h.page,'requestOriginals').click());
     const fields = verdicts[solve ? 0 : 1];
     await approve(actors, fields, solve ? ['sheet', 'wide', 'portraits', 'fund', 'statement'] : ['collage']);
     for (const a of actors) {

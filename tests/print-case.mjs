@@ -29,6 +29,8 @@ for(const size of [7,8,9,10]){
     for(let i=1;i<size;i++)joinRoom(r,{name:'Игрок '+i,claim:'claim'+i});
     act(r,host,{type:'start'});
     const firstTeam=new Set(Object.values(r.printTeam));
+    const mailOwner=r.players.find(p=>p.id===r.printTeam.reader);
+    act(r,mailOwner,{type:'share',to:'board',refs:['proofMail']});
     endRound(r);askCouncil(r,'Покажите расписку Егора.');
     const owner=seat=>r.players.find(p=>p.id===r.inspectionTeam[seat]);
     assert.ok(!firstTeam.has(owner('reader').id)&&!firstTeam.has(owner('witness').id));
